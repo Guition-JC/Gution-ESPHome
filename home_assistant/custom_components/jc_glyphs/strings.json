@@ -1,0 +1,15 @@
+{
+  "title": "JC4848F540 Glyphs",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Enable JC4848F540 Glyphs",
+        "description": "Use the bundled Noto Sans CJK Simplified Chinese font to render missing characters locally for ESPHome panels."
+      }
+    },
+    "abort": {
+      "already_configured": "The glyph service is already configured in the UI or YAML.",
+      "font_missing": "The font is missing. Copy the entire jc_glyphs folder from the installation ZIP, then restart Home Assistant."
+    }
+  }
+}

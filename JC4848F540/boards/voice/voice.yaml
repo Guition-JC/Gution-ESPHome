@@ -1,0 +1,198 @@
+esp32:
+  partitions: boards/voice/partitions.csv
+  framework:
+    components:
+      - name: espressif/esp-sr
+        ref: "2.4.4"
+    advanced:
+      include_builtin_idf_components: [bt, esp_coex, esp_phy, esp_gdbstub, spiffs, esp_driver_jpeg]
+    sdkconfig_options:
+      CONFIG_LIBC_PICOLIBC_NEWLIB_COMPATIBILITY: "y"
+      CONFIG_VFS_SUPPORT_DIR: "y"
+      CONFIG_MODEL_IN_FLASH: "y"
+      CONFIG_SR_WN_WN9_HILEXIN: "y"
+      CONFIG_SR_MN_CN_MULTINET7_QUANT: "y"
+      CONFIG_BT_ENABLED: "y"
+      CONFIG_BT_BLUEDROID_ENABLED: "y"
+      CONFIG_BTDM_CTRL_MODE_BR_EDR_ONLY: "y"
+      CONFIG_BT_CLASSIC_ENABLED: "y"
+      CONFIG_BT_A2DP_ENABLE: "y"
+      CONFIG_BT_BLE_ENABLED: "n"
+      CONFIG_BT_A2DP_USE_EXTERNAL_CODEC: "n"
+      CONFIG_BT_AVRCP_CT_COVER_ART_ENABLED: "y"
+      CONFIG_BT_CTRL_BR_EDR_MAX_ACL_CONN: "1"
+      CONFIG_ESP_COEX_SW_COEXIST_ENABLE: "y"
+      CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST: "y"
+      CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY: "y"
+      CONFIG_SPIRAM_ALLOW_NOINIT_SEG_EXTERNAL_MEMORY: "y"
+      CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP: "y"
+      CONFIG_SPIRAM_USE_CAPS_ALLOC: "n"
+      CONFIG_SPIRAM_USE_MALLOC: "y"
+      CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL: "256"
+      CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL: "65536"
+
+esphome:
+  build_flags:
+    - "-Wl,--wrap=BTA_DmConfirm"
+  includes:
+    - boards/voice/jc_rules.h
+    - boards/voice/jc_sr.h
+    - boards/voice/jc_bt_pcm.h
+    - boards/voice/jc_track.h
+    - boards/voice/jc_cover_jpeg.h
+    - boards/voice/jc_cover.h
+    - boards/voice/jc_bt_pairing.h
+    - boards/voice/jc_bluetooth.h
+  on_boot:
+    - priority: 381
+      then:
+        - lambda: |-
+            if (!${thermal_test}) jc_rules::begin();
+            id(voice_add).publish_state("");
+
+# 设备页可直接追加一条。仪表盘卡片通过下方动作分页读取和编辑。
+text:
+  - platform: template
+    id: voice_add
+    name: Add Voice Command
+    internal: ${thermal_test}
+    entity_category: config
+    mode: text
+    max_length: 134
+    update_interval: never
+    set_action:
+      - lambda: |-
+          jc_rules::edit(0, "", x, false);
+          id(voice_add).publish_state("");
+
+api:
+  actions:
+    - action: voice_list
+      supports_response: only
+      variables:
+        cursor: int
+      then:
+        - api.respond:
+            data: !lambda |-
+              auto rows = root["rows"].to<JsonArray>();
+              root["status"] = jc_rules::status;
+              root["next"] = 0;
+              for (int i = cursor; i >= 0 && i < jc_rules::COUNT; ++i) {
+                if (!jc_rules::current[i].phrase[0]) continue;
+                if (rows.size() == 16) {
+                  root["next"] = i;
+                  break;
+                }
+                auto row = rows.add<JsonObject>();
+                row["slot"] = i + 1;
+                row["value"] = jc_rules::value_at(i);
+              }
+    - action: voice_edit
+      supports_response: only
+      variables:
+        slot: int
+        previous: string
+        value: string
+      then:
+        - if:
+            condition:
+              lambda: return jc_rules::edit(slot, previous, value, true);
+            then:
+              # 识别任务在本轮监听结束后装载，主循环确认并写入 NVS。
+              - wait_until:
+                  condition:
+                    lambda: |-
+                      const auto phase = jc_rules::phase.load();
+                      return phase == jc_rules::IDLE || phase == jc_rules::ERROR_TABLE;
+                  timeout: 9s
+              - api.respond:
+                  data: !lambda |-
+                    root["ok"] = std::string_view(jc_rules::status) == "Ready";
+                    root["status"] = jc_rules::status;
+              - lambda: jc_rules::awaiting_response = false;
+            else:
+              - api.respond:
+                  data: !lambda |-
+                    root["ok"] = false;
+                    root["status"] = jc_rules::error;
+
+script:
+  - id: voice_ha_target
+    parameters:
+      target_entity: string
+      power_on: bool
+    then:
+      - homeassistant.action:
+          action: !lambda |-
+            return std::string(power_on ? "homeassistant.turn_on" : "homeassistant.turn_off");
+          data:
+            entity_id: !lambda return target_entity;
+
+interval:
+  - interval: 50ms
+    then:
+      - lambda: |-
+          if (${thermal_test}) return;
+          const auto *rule = jc_rules::poll();
+          if (!rule) return;
+          const std::string_view a(rule->action);
+          id(voice_last).publish_state(std::string(rule->phrase) + "=" + rule->action);
+          if (a.starts_with("on:") || a.starts_with("off:")) {
+            if (api::global_api_server->is_connected(true))
+              id(voice_ha_target).execute(std::string(a.substr(a.find(':') + 1)), a.starts_with("on:"));
+            else
+              ESP_LOGW("jc_sr", "HA disconnected, skipped %s", rule->action);
+            return;
+          }
+          if (a.ends_with("_on") || a.ends_with("_off")) {
+            const bool on = a.ends_with("_on");
+            if (a.starts_with("18_") || a.starts_with("all_")) id(relay_1).control(on);
+            if (a.starts_with("19_") || a.starts_with("all_")) id(relay_2).control(on);
+            if (a.starts_with("46_") || a.starts_with("all_")) id(relay_3).control(on);
+            return;
+          }
+          const int op = a == "play" ? 0 : a == "pause" ? 1 : a == "prev" ? 2 : a == "next" ? 3 : -1;
+          if (!jc_bt::command(op)) ESP_LOGW("jc_bt", "AVRCP unavailable: %s", rule->action);
+
+text_sensor:
+  - platform: template
+    id: voice_last
+    name: "Last voice command"
+    internal: ${thermal_test}
+    update_interval: never
+  - platform: template
+    id: voice_rules
+    name: "Voice command status"
+    internal: ${thermal_test}
+    update_interval: 500ms
+    lambda: |-
+      if (id(voice_rules).state == jc_rules::status) return {};
+      return {jc_rules::status};
+  - platform: template
+    id: voice_state
+    name: "Voice recognition"
+    internal: ${thermal_test}
+    update_interval: 250ms
+    lambda: |-
+      const char *value = ${thermal_test} ? "SR off" : jc_sr::status();
+      if (id(voice_state).state == value) return {};
+      return {value};
+  - platform: template
+    id: bluetooth_state
+    name: "Bluetooth audio"
+    internal: ${thermal_test}
+    update_interval: 250ms
+    lambda: |-
+      const char *value = ${thermal_test} ? "Off" : jc_bt::status();
+      if (id(bluetooth_state).state == value) return {};
+      return {value};
+
+button:
+  - platform: template
+    id: bluetooth_pair
+    name: "Bluetooth pairing 120s"
+    internal: ${thermal_test}
+    on_press:
+      - lambda: |-
+          if (!${thermal_test} && jc_bt::pair()) jc_power::wake();
+          else ESP_LOGW("jc_bt", "Cannot pair: %s", jc_bt::status());

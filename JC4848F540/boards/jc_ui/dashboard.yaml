@@ -1,0 +1,1018 @@
+esphome:
+  includes:
+    - "<mdns.h>"
+    - boards/ha_key.h
+    - boards/jc_ui/locales.h
+    - boards/jc_ui/dashboard.h
+    - boards/jc_ui/glyphs.h
+  on_boot:
+    - priority: 305
+      then:
+        - if:
+            condition:
+              lambda: return !id(ui).is_failed();
+            then:
+              - script.execute: apply_language
+    # Wi-Fi (250) 和 API (200) 初始化完成，API 尚未进入接受连接的 loop。
+    - priority: 199
+      then:
+        - lambda: |-
+            demo1_ha::ensure_key();
+            if (id(ui).is_failed()) return;
+            // ESPHome 已在启动时把本机 MAC 后六位写入名称。
+            for (auto *label : {id(settings_host), id(key_host)})
+              lv_label_set_text_fmt(label, "%s.local", App.get_name().c_str());
+            lv_obj_set_hidden(id(ha_key_button), demo1_ha::paired);
+            jc_glyphs::init();
+            jc_glyphs::title.bind(id(song), id(cn28), 28);
+            jc_glyphs::artist.bind(id(artist), id(cn20), 20);
+            // 允许两次触摸采样之间停顿，慢划也按累计位移识别。
+            if (auto *input = lv_indev_get_next(nullptr)) {
+              lv_indev_set_gesture_min_velocity(input, 0);
+              lv_indev_set_gesture_min_distance(input, 32);
+            }
+
+api:
+  on_client_disconnected:
+    - if:
+        condition:
+          lambda: return client_info.starts_with("Home Assistant");
+        then:
+          - script.execute: refresh_ha_discovery
+  # 等 HA 完成首次状态同步，避免读日志或探测设备时误锁。
+  on_client_synced:
+    - lambda: |-
+        if (client_info.starts_with("Home Assistant")) jc_glyphs::request.delayed = false;
+    - if:
+        condition:
+          lambda: return !demo1_ha::paired && client_info.starts_with("Home Assistant");
+        then:
+          - lambda: demo1_ha::mark_paired();
+          - if:
+              condition:
+                lambda: return !id(ui).is_failed();
+              then:
+                - lvgl.widget.hide: ha_key_button
+                - if:
+                    condition:
+                      lvgl.page.is_showing: ha_key_page
+                    then:
+                      - lvgl.page.show: dashboard_page
+
+time:
+  - platform: homeassistant
+    id: ha_clock
+    timezone: ${dashboard_timezone}
+
+globals:
+  # 首次升级从旧的中英文偏好迁移。语言编号与 locales.tsv 列顺序一致。
+  - id: ui_language
+    type: uint8_t
+    initial_value: "255"
+    restore_value: true
+  - id: ui_english
+    type: bool
+    initial_value: "false"
+    restore_value: true
+  - id: single_layout
+    type: bool
+    initial_value: "false"
+    restore_value: true
+  # 仅保存当前显示的请求，配对码不写入 NVS。
+  - id: bt_prompt_shown
+    type: uint32_t
+    initial_value: "0"
+    restore_value: false
+
+touchscreen:
+  - id: !extend touch
+    # 按下期间定时复查控制器，避免漏掉抬手中断后一直等释放。
+    touch_timeout: 60ms
+    on_update:
+      - lambda: |-
+          // LVGL 定时采样可能错过短按。只补处理从室内页开始、抬手仍在本页的单指操作。
+          static bool from_indoor = false;
+          static uint32_t pressed_at = 0;
+          if (touches.size() != 1 || !id(ui).is_ready() || id(ui).is_paused() || id(bt_prompt_shown) ||
+              !id(indoor_page).is_showing()) {
+            from_indoor = false;
+            return;
+          }
+          const auto &p = touches.front();
+          if (p.state == touchscreen::STATE_PRESSED) {
+            from_indoor = true;
+            pressed_at = millis();
+            return;
+          }
+          if (!from_indoor || !(p.state & touchscreen::STATE_RELEASING)) return;
+          from_indoor = false;
+          const int dx = int(p.x) - p.x_org, dy = int(p.y) - p.y_org;
+          lv_obj_t *target = nullptr;
+          if (std::abs(dx) >= 32 && std::abs(dx) > std::abs(dy)) {
+            target = dx < 0 ? id(tab_music) : id(tab_dashboard);
+          } else if (std::abs(dx) < 16 && std::abs(dy) < 16 && millis() - pressed_at < 400) {
+            const lv_point_t start{p.x_org, p.y_org}, end{p.x, p.y};
+            for (auto *button : {id(tab_dashboard), id(tab_music), id(tab_weather)}) {
+              if (lv_obj_hit_test(button, &start) && lv_obj_hit_test(button, &end)) target = button;
+            }
+          }
+          if (!target) return;
+          // 复用底栏动作，消耗本次释放，防止新页面收到同一次点击。
+          if (auto *input = lv_indev_get_next(nullptr)) lv_indev_wait_release(input);
+          lv_obj_send_event(target, LV_EVENT_SHORT_CLICKED, nullptr);
+
+lvgl:
+  page_wrap: true
+  on_resume:
+    - script.execute: sync_bt_prompt
+    - script.execute: update_dashboard
+  top_layer:
+    clickable: false
+    widgets:
+      # 常驻状态条。热点待配网和设备可发现均不计为连接。
+      - image: { id: mic_icon, src: pic_mic_off, align: TOP_MID, x: 116, y: 20 }
+      - image: { id: bt_icon, src: pic_bt_off, x: 382, y: 20 }
+      - image: { id: wifi_icon, src: pic_wifi_off, x: 422, y: 20 }
+      - label: { id: mini_clock, x: 260, y: 19, width: 72, text_align: CENTER, text: "--:--", text_font: cn20, hidden: true }
+      - obj:
+          id: navigation
+          hidden: true
+          x: 24
+          y: 396
+          width: 432
+          height: 84
+          bg_opa: TRANSP
+          pad_all: 0
+          border_width: 0
+          scrollable: false
+          widgets:
+            - button:
+                <<: &tab
+                  width: 108
+                  height: 84
+                  bg_opa: TRANSP
+                  pad_all: 0
+                  shadow_width: 0
+                  border_width: 0
+                id: tab_dashboard
+                x: 0
+                on_short_click:
+                  - lvgl.page.show: dashboard_page
+                widgets:
+                  - image: { id: nav_pic0, src: pic_nav0, align: TOP_MID, y: 2 }
+                  - label: { id: nav_text0, align: TOP_MID, y: 35, text_font: cn18, text: "开关" }
+            - button:
+                <<: *tab
+                x: 108
+                on_short_click:
+                  - lvgl.page.show: indoor_page
+                widgets:
+                  - image: { id: nav_pic1, src: pic_nav1, align: TOP_MID, y: 2 }
+                  - label: { id: nav_text1, align: TOP_MID, y: 35, text_font: cn18, text: "室内" }
+            - button:
+                <<: *tab
+                id: tab_music
+                x: 216
+                on_short_click:
+                  - lvgl.page.show: music_page
+                widgets:
+                  - image: { id: nav_pic2, src: pic_nav2, align: TOP_MID, y: 2 }
+                  - label: { id: nav_text2, align: TOP_MID, y: 35, text_font: cn18, text: "音乐" }
+            - button:
+                <<: *tab
+                id: tab_weather
+                x: 324
+                on_short_click:
+                  - lvgl.page.show: weather_page
+                widgets:
+                  - image: { id: nav_pic3, src: pic_nav3, align: TOP_MID, y: 2 }
+                  - label: { id: nav_text3, align: TOP_MID, y: 35, text_font: cn18, text: "天气" }
+            - obj:
+                id: underline
+                width: 24
+                height: 4
+                y: 66
+                radius: 2
+                bg_color: 0xFFD598
+                border_width: 0
+                clickable: false
+      # 覆盖整个触摸区，配对时保留原页面并阻止操作底层控件。
+      - obj:
+          id: bt_prompt
+          hidden: true
+          clickable: true
+          scrollable: false
+          width: 480
+          height: 480
+          radius: 0
+          pad_all: 0
+          border_width: 0
+          bg_color: 0x101E30
+          bg_opa: COVER
+          text_color: 0xFFFFFF
+          widgets:
+            - label: { id: bt_prompt_title, align: TOP_MID, y: 78, text: "蓝牙配对", text_font: cn28 }
+            - label: { id: bt_prompt_hint, align: TOP_MID, y: 140, text: "配对码与手机上显示的一致吗？", text_font: cn18, text_color: 0xC6D6E4 }
+            - label: { id: bt_prompt_code, align: TOP_MID, y: 189, text: "", text_font: digits56, text_color: 0xFFD598 }
+            - button:
+                <<: &pair_choice
+                  y: 316
+                  width: 208
+                  height: 64
+                  radius: 16
+                  pad_all: 0
+                  shadow_width: 0
+                x: 24
+                bg_color: 0x20364A
+                on_short_click:
+                  - lambda: jc_bt::answer_pair(id(bt_prompt_shown), false);
+                widgets:
+                  - label: { id: bt_prompt_no, align: CENTER, text: "拒绝", text_font: cn20 }
+            - button:
+                <<: *pair_choice
+                x: 248
+                bg_color: 0xFFD598
+                on_short_click:
+                  - lambda: jc_bt::answer_pair(id(bt_prompt_shown), true);
+                widgets:
+                  - label: { id: bt_prompt_yes, align: CENTER, text: "确认配对", text_font: cn20, text_color: 0x152333 }
+  pages:
+    - <<: &main
+        bg_color: 0x101E30
+        text_color: 0xFFFFFF
+        scrollable: false
+        press_lock: true
+        on_unload:
+          - lvgl.widget.hide: navigation
+          - lvgl.widget.hide: mini_clock
+        on_swipe_up:
+          - lambda: lv_indev_wait_release(lv_indev_active());
+        on_swipe_down:
+          - lambda: lv_indev_wait_release(lv_indev_active());
+      id: dashboard_page
+      bg_image_src: pic_lake
+      # 涉及室内页的手势直接切屏，避免转场期间 LVGL 暂停读取触摸。
+      on_swipe_left: &enter_indoor
+        - lambda: lv_indev_wait_release(lv_indev_active());
+        - lvgl.page.show: indoor_page
+      on_swipe_right: &slide_previous
+        - lambda: lv_indev_wait_release(lv_indev_active());
+        - lvgl.page.previous: { animation: MOVE_RIGHT, time: 180ms }
+      on_load:
+        - script.execute: { id: show_tab, tab: 0 }
+        - script.execute: update_relays
+      widgets:
+        - label: { id: dashboard_time, x: 28, y: 16, text: "--:--", text_font: digits80 }
+        - label: { id: dashboard_date, x: 32, y: 128, text: "等待时间同步", text_font: cn24 }
+        - button:
+            <<: &icon_button
+              pad_all: 0
+              border_width: 0
+              shadow_width: 0
+            width: 64
+            height: 64
+            bg_opa: TRANSP
+            x: 276
+            y: 4
+            on_short_click:
+              - lvgl.page.show: settings_page
+            widgets:
+              - image: { align: CENTER, src: pic_settings }
+        - button:
+            <<: &rocker
+              height: 160
+              y: 224
+              radius: 24
+              pad_all: 0
+              border_width: 0
+              shadow_width: 0
+              bg_color: 0x20364A
+              checked:
+                bg_color: 0xFFD598
+            width: 136
+            id: rocker_1
+            x: 24
+            on_short_click:
+              - switch.toggle: relay_1
+            widgets:
+              - image: { id: lamp_0, align: TOP_MID, y: 20, src: pic_light0 }
+              - label: { id: name_0, align: TOP_MID, y: 72, text: "主灯", text_font: cn24 }
+              - label: { id: state_0, align: TOP_MID, y: 112, text: "已关闭", text_font: cn18 }
+        - button:
+            <<: *rocker
+            width: 136
+            id: rocker_2
+            x: 172
+            on_short_click:
+              - switch.toggle: relay_2
+            widgets:
+              - image: { id: lamp_1, align: TOP_MID, y: 20, src: pic_light1 }
+              - label: { id: name_1, align: TOP_MID, y: 72, text: "灯带", text_font: cn24 }
+              - label: { id: state_1, align: TOP_MID, y: 112, text: "已关闭", text_font: cn18 }
+        - button:
+            <<: *rocker
+            width: 136
+            id: rocker_3
+            x: 320
+            on_short_click:
+              - switch.toggle: relay_3
+            widgets:
+              - image: { id: lamp_2, align: TOP_MID, y: 20, src: pic_light2 }
+              - label: { id: name_2, align: TOP_MID, y: 72, text: "台灯", text_font: cn24 }
+              - label: { id: state_2, align: TOP_MID, y: 112, text: "已关闭", text_font: cn18 }
+        - button:
+            <<: *rocker
+            id: single_rocker
+            x: 24
+            width: 432
+            hidden: true
+            on_short_click:
+              - switch.toggle: relay_1
+            widgets:
+              - image: { id: pendant, x: 32, y: 48, src: pic_pendant }
+              - label: { id: single_name, x: 128, y: 40, text: "客厅主灯", text_font: cn28 }
+              - label: { id: single_state, x: 128, y: 88, text: "已关闭", text_font: cn20 }
+              - obj:
+                  x: 320
+                  y: 40
+                  width: 80
+                  height: 80
+                  bg_color: 0x101E30
+                  border_width: 0
+                  radius: 40
+                  pad_all: 0
+                  clickable: false
+                  scrollable: false
+                  widgets:
+                    - image: { align: CENTER, src: pic_power }
+    - <<: *main
+      id: indoor_page
+      bg_image_src: pic_lake
+      on_swipe_left:
+        - lambda: lv_indev_wait_release(lv_indev_active());
+        - lvgl.page.show: music_page
+      on_swipe_right:
+        - lambda: lv_indev_wait_release(lv_indev_active());
+        - lvgl.page.show: dashboard_page
+      on_load:
+        - script.execute: { id: show_tab, tab: 1 }
+      widgets:
+        - label: { id: indoor_title, x: 32, y: 14, text: "室内环境", text_font: cn28 }
+        # 原尺寸背景直接绘制，半透明底衬降低月亮对湿度读数的干扰。
+        - obj:
+            <<: &panel
+              x: 24
+              width: 432
+              radius: 24
+              bg_color: 0x20364A
+              bg_opa: 78%
+              border_width: 0
+              pad_all: 0
+              scrollable: false
+              clickable: false
+            y: 64
+            height: 128
+        - image: { x: 88, y: 80, src: pic_temp }
+        - label: { id: temp_title, x: 116, y: 77, text: "温度", text_font: cn20 }
+        - image: { x: 296, y: 80, src: pic_drop }
+        - label: { id: rh_title, x: 324, y: 77, text: "相对湿度", text_font: cn20 }
+        - label: { id: indoor_temp_label, x: 12, y: 104, width: 156, text_align: RIGHT, text_font: digits56, text: "--" }
+        - label: { x: 180, y: 126, text_font: cn28, text: "°C" }
+        - label: { id: indoor_rh_label, x: 224, y: 104, width: 144, text_align: RIGHT, text_font: digits56, text: "--" }
+        - label: { x: 376, y: 126, text_font: cn28, text: "%" }
+        - obj:
+            <<: *panel
+            y: 224
+            height: 160
+            widgets:
+              - label: { id: curve_title, x: 24, y: 20, text: "温度变化", text_font: cn20 }
+              - label: { id: range_title, align: TOP_RIGHT, x: -24, y: 22, text: "近 6 小时", text_font: cn18, text_color: 0xC6D6E4 }
+              - label: { id: peak, x: 20, y: 56, text: "--", text_font: cn16, text_color: 0xC6D6E4 }
+              - label: { id: trough, x: 20, y: 84, text: "--", text_font: cn16, text_color: 0xC6D6E4 }
+              - line:
+                  id: trend
+                  x: 92
+                  y: 62
+                  width: 316
+                  height: 48
+                  points: ["0,0", "1,0"]
+                  line_width: 3
+                  line_color: 0xFFD598
+                  hidden: true
+              - obj: { id: last_point, x: 400, width: 8, height: 8, radius: 4, border_width: 0, bg_color: 0xFFD598, hidden: true, clickable: false, scrollable: false }
+              - label: { id: history_hint, x: 168, y: 68, text_font: cn18, text: "正在采集温度" }
+              - label: { id: hour0, x: 62, y: 116, width: 72, text_align: CENTER, text: "--:--", text_color: 0xC6D6E4, text_font: cn16 }
+              - label: { id: hour1, x: 158, y: 116, width: 72, text_align: CENTER, text: "--:--", text_color: 0xC6D6E4, text_font: cn16 }
+              - label: { id: hour2, x: 254, y: 116, width: 72, text_align: CENTER, text: "--:--", text_color: 0xC6D6E4, text_font: cn16 }
+              - label: { id: hour3, x: 350, y: 116, width: 72, text_align: CENTER, text: "--:--", text_color: 0xC6D6E4, text_font: cn16 }
+    - <<: *main
+      id: music_page
+      bg_image_src: pic_lake
+      on_swipe_left: &slide_next
+        - lambda: lv_indev_wait_release(lv_indev_active());
+        - lvgl.page.next: { animation: MOVE_LEFT, time: 180ms }
+      on_swipe_right: *enter_indoor
+      on_load:
+        - lambda: jc_bt::request_track();
+        - script.execute: { id: show_tab, tab: 2 }
+      widgets:
+        - label: { id: music_title, x: 32, y: 14, text: "蓝牙音乐", text_font: cn28 }
+        - image: { id: album_cover, x: 32, y: 78, src: pic_vinyl }
+        - button:
+            <<: *icon_button
+            bg_opa: TRANSP
+            x: 164
+            y: 76
+            width: 292
+            height: 88
+            on_short_click:
+              - if:
+                  condition:
+                    lambda: return !${thermal_test} && !jc_bt::connected && !jc_bt::failed;
+                  then:
+                    - button.press: bluetooth_pair
+            widgets:
+              - label: { id: song, x: 12, y: 4, width: 272, height: 41, text: "", long_mode: DOT, text_color: 0xFFFFFF }
+              - label: { id: artist, x: 12, y: 48, width: 272, height: 30, text: "", long_mode: DOT, text_color: 0xC6D6E4 }
+        - bar:
+            id: progress_bar
+            x: 176
+            y: 176
+            width: 144
+            height: 4
+            bg_color: 0x101E30
+            indicator:
+              bg_color: 0xFFD598
+        - label: { id: duration_text, x: 324, y: 165, width: 136, text_align: CENTER, text: "--:--", text_font: cn16 }
+        - obj:
+            <<: *panel
+            y: 216
+            height: 168
+            widgets:
+              - button:
+                  <<: *icon_button
+                  width: 64
+                  height: 64
+                  bg_opa: TRANSP
+                  x: 76
+                  y: 18
+                  on_short_click:
+                    - lambda: |-
+                        if (!jc_bt::command(2)) ESP_LOGW("jc_bt", "Player control unavailable");
+                  widgets:
+                    - image: { align: CENTER, src: pic_prev }
+              - button:
+                  <<: *icon_button
+                  x: 176
+                  y: 10
+                  width: 80
+                  height: 80
+                  radius: 40
+                  bg_opa: COVER
+                  bg_color: 0xFFD598
+                  on_short_click:
+                    - lambda: |-
+                        if (!jc_bt::command(jc_bt::playing() ? 1 : 0)) ESP_LOGW("jc_bt", "Player control unavailable");
+                  widgets:
+                    - image: { id: playback_icon, align: CENTER, src: pic_play }
+              - button:
+                  <<: *icon_button
+                  width: 64
+                  height: 64
+                  bg_opa: TRANSP
+                  x: 292
+                  y: 18
+                  on_short_click:
+                    - lambda: |-
+                        if (!jc_bt::command(3)) ESP_LOGW("jc_bt", "Player control unavailable");
+                  widgets:
+                    - image: { align: CENTER, src: pic_next }
+              - button:
+                  <<: *icon_button
+                  width: 64
+                  height: 64
+                  bg_opa: TRANSP
+                  x: 16
+                  y: 94
+                  on_short_click:
+                    - lambda: |-
+                        jc_bt::set_volume(jc_bt::volume() + (-5));
+                        lv_slider_set_value(id(music_volume), jc_bt::volume(), LV_ANIM_OFF);
+                  widgets:
+                    - image: { align: CENTER, src: pic_quiet }
+              - button:
+                  <<: *icon_button
+                  width: 64
+                  height: 64
+                  bg_opa: TRANSP
+                  x: 352
+                  y: 94
+                  on_short_click:
+                    - lambda: |-
+                        jc_bt::set_volume(jc_bt::volume() + (5));
+                        lv_slider_set_value(id(music_volume), jc_bt::volume(), LV_ANIM_OFF);
+                  widgets:
+                    - image: { align: CENTER, src: pic_loud }
+              - slider:
+                  id: music_volume
+                  x: 92
+                  y: 122
+                  width: 248
+                  height: 8
+                  value: 100
+                  animated: false
+                  gesture_bubble: false
+                  bg_color: 0xC6D6E4
+                  indicator: { bg_color: 0xFFD598 }
+                  knob: { bg_color: 0xFFD598, pad_all: 6 }
+                  on_value:
+                    - lambda: jc_bt::set_volume(int(x));
+    - <<: *main
+      id: weather_page
+      bg_image_src: pic_lake
+      on_swipe_left: *slide_next
+      on_swipe_right: *slide_previous
+      on_load:
+        - script.execute: { id: show_tab, tab: 3 }
+      widgets:
+        - label: { id: weather_title, x: 32, y: 14, text: "天气预报", text_font: cn28 }
+        - label: { id: outside, x: 28, y: 68, text_font: digits72, text: "--" }
+        - label: { id: condition_text, x: 184, y: 103, text_font: cn24, text: "" }
+        - label: { id: condition_detail, x: 32, y: 164, text_font: cn20, text: "" }
+        - image: { id: weather_icon, src: pic_cloud, x: 390, y: 106, scale: 1.5, hidden: true }
+        - label: { id: forecast_hint, align: TOP_MID, y: 280, text: "", text_font: cn18 }
+        - label: { id: forecast_time0, x: 40, y: 240, text: "", text_font: cn18, text_color: 0xC6D6E4, width: 100, text_align: CENTER }
+        - image: { id: forecast_pic0, x: 64, y: 272, src: pic_cloud, hidden: true }
+        - label: { id: forecast_value0, x: 40, y: 328, text: "", text_font: cn24, width: 100, text_align: CENTER }
+        - label: { id: forecast_time1, x: 140, y: 240, text: "", text_font: cn18, text_color: 0xC6D6E4, width: 100, text_align: CENTER }
+        - image: { id: forecast_pic1, x: 164, y: 272, src: pic_cloud, hidden: true }
+        - label: { id: forecast_value1, x: 140, y: 328, text: "", text_font: cn24, width: 100, text_align: CENTER }
+        - label: { id: forecast_time2, x: 240, y: 240, text: "", text_font: cn18, text_color: 0xC6D6E4, width: 100, text_align: CENTER }
+        - image: { id: forecast_pic2, x: 264, y: 272, src: pic_cloud, hidden: true }
+        - label: { id: forecast_value2, x: 240, y: 328, text: "", text_font: cn24, width: 100, text_align: CENTER }
+        - label: { id: forecast_time3, x: 340, y: 240, text: "", text_font: cn18, text_color: 0xC6D6E4, width: 100, text_align: CENTER }
+        - image: { id: forecast_pic3, x: 364, y: 272, src: pic_cloud, hidden: true }
+        - label: { id: forecast_value3, x: 340, y: 328, text: "", text_font: cn24, width: 100, text_align: CENTER }
+    - id: settings_page
+      skip: true
+      bg_color: 0x101E30
+      bg_image_src: pic_lake
+      text_color: 0xFFFFFF
+      scrollable: false
+      on_load:
+        - script.execute: update_relays
+        - script.execute: update_dashboard
+      widgets:
+        - label: { id: settings_title, x: 32, y: 14, text: "设备设置", text_font: cn28 }
+        - button:
+            <<: &back
+              x: 208
+              pad_all: 0
+              y: 12
+              width: 108
+              height: 48
+              radius: 16
+              bg_color: 0x20364A
+              shadow_width: 0
+              on_short_click:
+                - lvgl.page.show: dashboard_page
+            widgets:
+              - label: { id: settings_back, align: CENTER, text: "返回", text_font: cn18, text_color: 0xFFFFFF }
+        - dropdown:
+            id: language_picker
+            x: 276
+            y: 64
+            height: 48
+            pad_top: 11
+            width: 180
+            dir: BOTTOM
+            options: ["简体中文", "English", "한국어", "日本語", "Português (BR)", "Deutsch", "Français", "Русский"]
+            bg_color: 0x20364A
+            text_color: 0xFFD598
+            text_font: cn18
+            border_width: 0
+            pad_left: 12
+            pad_right: 10
+            radius: 16
+            indicator:
+              text_font: montserrat_18
+            dropdown_list:
+              text_font: cn18
+              bg_color: 0x20364A
+              text_color: 0xFFFFFF
+              text_line_space: 16
+              border_width: 0
+              max_height: 348
+            on_change:
+              - lambda: id(ui_language) = lv_dropdown_get_selected(id(language_picker).obj);
+              - script.execute: apply_language
+              - script.execute: update_relays
+              - script.execute: update_dashboard
+        - label: { id: ha_status, x: 32, y: 61, text: "", text_font: cn18 }
+        - label: { id: settings_ip, x: 32, y: 87, text: "IP: --", text_font: cn18, text_color: 0xFFD598 }
+        - label: { id: settings_host, x: 32, y: 114, text: "", text_font: cn16, text_color: 0xC6D6E4 }
+        - button:
+            <<: &setting
+              pad_all: 0
+              width: 208
+              radius: 16
+              shadow_width: 0
+            height: 50
+            bg_color: 0xFFD598
+            x: 24
+            y: 142
+            on_short_click:
+              - lvgl.page.show: setup_page
+              - script.execute: open_setup
+            widgets:
+              - label: { id: wifi_link, align: CENTER, text: "Wi-Fi 配网", text_color: 0x152333, text_font: cn20 }
+        - button:
+            <<: *setting
+            height: 50
+            bg_color: 0x20364A
+            id: ha_key_button
+            hidden: true
+            x: 248
+            y: 142
+            on_short_click:
+              - if:
+                  condition:
+                    lambda: return !demo1_ha::paired;
+                  then:
+                    - lvgl.page.show: ha_key_page
+            widgets:
+              - label: { id: key_link, align: CENTER, text: "HA 密钥", text_font: cn20 }
+        - button:
+            <<: *setting
+            height: 60
+            bg_color: 0x20364A
+            x: 24
+            y: 200
+            on_short_click:
+              - lambda: id(single_layout) = !id(single_layout);
+              - script.execute: update_relays
+            widgets:
+              - label: { align: CENTER, id: layout_text, text: "切换到单路", text_font: cn20 }
+        - button:
+            <<: *setting
+            height: 60
+            bg_color: 0x20364A
+            x: 248
+            y: 200
+            hidden: ${thermal_test}
+            on_short_click:
+              - button.press: bluetooth_pair
+            widgets:
+              - label: { id: pair_link, align: CENTER, text: "蓝牙配对 120 秒", text_font: cn20 }
+        - label: { id: sr_label, x: 24, y: 278, text: "", text_font: cn16 }
+        - label: { id: bt_label, align: TOP_RIGHT, x: -24, y: 278, text: "", text_font: cn16 }
+        - label: { id: audio_status, align: TOP_MID, y: 308, text: "", text_font: cn16, text_color: 0xFFD598 }
+        - button:
+            <<: *setting
+            bg_color: 0x20364A
+            x: 24
+            y: 344
+            height: 52
+            on_short_click:
+              - button.press: audio_record
+            widgets:
+              - label: { id: record_label, align: CENTER, text: "录音 5 秒", text_font: cn18 }
+        - button:
+            <<: *setting
+            bg_color: 0x20364A
+            x: 248
+            y: 344
+            height: 52
+            on_short_click:
+              - button.press: audio_play
+            widgets:
+              - label: { id: replay_label, align: CENTER, text: "回放录音", text_font: cn18 }
+        - button:
+            <<: *setting
+            bg_color: 0x20364A
+            x: 24
+            y: 412
+            height: 52
+            on_short_click:
+              - button.press: audio_tone
+            widgets:
+              - label: { id: tone_label, align: CENTER, text: "测试音", text_font: cn18 }
+        - button:
+            <<: *setting
+            bg_color: 0x20364A
+            x: 248
+            y: 412
+            height: 52
+            on_short_click:
+              - button.press: audio_stop
+            widgets:
+              - label: { id: stop_label, align: CENTER, text: "停止", text_font: cn18 }
+    - id: ha_key_page
+      skip: true
+      bg_color: 0x101E30
+      bg_image_src: pic_lake
+      text_color: 0xFFFFFF
+      scrollable: false
+      on_load:
+        - script.execute: update_dashboard
+        - lambda: |-
+            auto key = demo1_ha::active_key();
+            if (key.size() != 44) {
+              lv_label_set_text(id(ha_key_text), moon::lang::key_unavailable());
+              return;
+            }
+            // 二维码仅编码原始 Base64，换行只用于屏幕排版。
+            const bool ready = lv_qrcode_update(id(ha_key_qr), key.data(), key.size()) == LV_RESULT_OK;
+            lv_obj_set_hidden(id(ha_key_panel), !ready);
+            key.insert(22, "\n");
+            lv_label_set_text(id(ha_key_text), key.c_str());
+        - script.execute: hide_ha_key
+      on_unload:
+        - script.stop: hide_ha_key
+        - lambda: |-
+            lv_obj_set_hidden(id(ha_key_panel), true);
+            lv_label_set_text(id(ha_key_text), "");
+            // LVGL 会缓存二维码内容，用等长空白数据覆盖。
+            const uint8_t blank[44]{};
+            lv_qrcode_update(id(ha_key_qr), blank, sizeof(blank));
+      widgets:
+        - label: { id: key_title, x: 32, y: 14, text: "HA 密钥", text_font: cn28 }
+        - button:
+            <<: *back
+            widgets:
+              - label: { id: key_back, align: CENTER, text: "返回", text_font: cn18 }
+        - label: { id: key_info, align: TOP_MID, y: 63, text: "扫码复制 ESPHome 加密密钥", text_font: cn20 }
+        - label: { id: key_ip, align: TOP_MID, y: 92, text: "IP: --", text_font: cn18, text_color: 0xFFD598 }
+        - label: { id: key_host, align: TOP_MID, y: 118, text: "", text_font: cn16, text_color: 0xC6D6E4 }
+        - obj:
+            id: ha_key_panel
+            hidden: true
+            align: TOP_MID
+            y: 144
+            width: 224
+            height: 224
+            radius: 16
+            pad_all: 0
+            border_width: 0
+            bg_color: 0xFFFFFF
+            scrollable: false
+            widgets:
+              - qrcode:
+                  id: ha_key_qr
+                  align: CENTER
+                  size: 176
+        - label:
+            id: ha_key_text
+            text_font: cn18
+            align: TOP_MID
+            y: 372
+            text: ""
+            text_align: CENTER
+            text_line_space: 6
+        - label:
+            align: TOP_MID
+            y: 438
+            id: key_tip
+            text: "请妥善保管密钥，60 秒后自动关闭"
+            text_color: 0xC6D6E4
+            text_font: cn16
+
+interval:
+  - interval: 250ms
+    then:
+      - script.execute: sync_bt_prompt
+      - lambda: |-
+          if (!id(ui).is_ready() || id(ui).is_paused()) return;
+          const char *sr = jc_sr::status();
+          const bool bt = jc_bt::connected && !jc_bt::failed;
+          moon::picture(id(wifi_icon), id(radio).is_connected() ? id(pic_wifi_on) : id(pic_wifi_off));
+          moon::picture(id(bt_icon), bt ? id(pic_bt_on) : id(pic_bt_off));
+          const bool listening = !strcmp(sr, "Listening");
+          moon::picture(id(mic_icon), listening ? id(pic_listening) :
+                        !strcmp(sr, "Wake word") ? id(pic_mic_on) : id(pic_mic_off));
+          if (lv_obj_get_style_y(id(mic_icon), LV_PART_MAIN) != (listening ? 18 : 20))
+            lv_obj_set_y(id(mic_icon), listening ? 18 : 20);
+      - if:
+          condition:
+            lambda: return id(ui).is_ready() && !id(ui).is_paused() && id(music_page).is_showing();
+          then:
+            - script.execute: update_dashboard
+            # 每轮最多发一个批次。LVGL 只访问本地字体与 PSRAM。
+            - if:
+                condition:
+                  and:
+                    - api.connected:
+                        state_subscription_only: true
+                    - lambda: return jc_glyphs::request.prepare();
+                then:
+                  - homeassistant.action:
+                      action: jc_glyphs.render
+                      data:
+                        size: !lambda return std::to_string(jc_glyphs::request.pending->size);
+                        codes: !lambda return jc_glyphs::request.code_list();
+                        ticket: !lambda return std::to_string(jc_glyphs::request.ticket);
+                      capture_response: true
+                      on_success:
+                        - lambda: jc_glyphs::request.accept(response["response"].as<JsonObjectConst>());
+                      on_error:
+                        - lambda: jc_glyphs::request.error(error.c_str());
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lambda: return id(ui).is_ready() && !id(ui).is_paused() && !id(music_page).is_showing();
+          then:
+            - script.execute: update_dashboard
+  - interval: 60s
+    then:
+      - lambda: moon::history.push(id(indoor_temperature).state);
+
+script:
+  - id: sync_bt_prompt
+    then:
+      - lambda: |-
+          if (${thermal_test} || !id(ui).is_ready() || id(ui).is_paused()) return;
+          const auto token = jc_bt::pair_prompt();
+          if (token == id(bt_prompt_shown)) return;
+          // 切换请求时丢弃进行中的按压，避免抬手确认新请求。
+          if (auto *input = lv_indev_get_next(nullptr)) lv_indev_wait_release(input);
+          id(bt_prompt_shown) = token;
+          char code[7]{};
+          if (token) snprintf(code, sizeof(code), "%06u", unsigned(token % 1000000));
+          lv_label_set_text(id(bt_prompt_code), code);
+          lv_obj_set_hidden(id(bt_prompt), !token);
+  # GOT_IP 时 ESP-IDF 会自动广播。为错过首次广播的 HA 补发一次。
+  - id: refresh_ha_discovery
+    mode: restart
+    then:
+      - delay: 15s
+      - lambda: |-
+          if (!demo1_ha::paired || !id(radio).is_connected() ||
+              api::global_api_server->is_connected(true)) return;
+          auto *sta = id(radio).get_esp_netif_sta();
+          if (!sta) return;
+          // ENABLE 会重新探测并广播全部服务，ANNOUNCE 仅更新地址记录。
+          const auto err = mdns_netif_action(sta, MDNS_EVENT_ENABLE_IP4);
+          if (err != ESP_OK)
+            ESP_LOGW("jc_mdns", "mDNS refresh failed: %s", esp_err_to_name(err));
+  - id: apply_language
+    then:
+      - lambda: |-
+          if (id(ui_language) >= moon::lang::COUNT)
+            id(ui_language) = id(ui_english) ? moon::lang::EN : moon::lang::ZH;
+          moon::lang::current = static_cast<moon::lang::Language>(id(ui_language));
+          lv_dropdown_set_selected(id(language_picker).obj, id(ui_language));
+          lv_dropdown_set_selected(id(setup_language).obj, id(ui_language));
+          lv_obj_set_style_text_font(id(passphrase), id(cn18)->get_lv_font(), LV_PART_TEXTAREA_PLACEHOLDER);
+          lv_textarea_set_placeholder_text(id(passphrase), moon::lang::password());
+          moon::text(id(nav_text0), moon::lang::lights());
+          moon::text(id(nav_text1), moon::lang::indoor());
+          moon::text(id(nav_text2), moon::lang::music());
+          moon::text(id(nav_text3), moon::lang::weather());
+          moon::text(id(name_0), moon::lang::main_light());
+          moon::text(id(name_1), moon::lang::strip());
+          moon::text(id(name_2), moon::lang::desk());
+          moon::text(id(single_name), moon::lang::living_room());
+          moon::text(id(indoor_title), moon::lang::indoor_title());
+          moon::text(id(temp_title), moon::lang::temp());
+          moon::text(id(rh_title), moon::lang::humidity());
+          moon::text(id(curve_title), moon::lang::temperature_trend());
+          moon::text(id(range_title), moon::lang::last_six_hours());
+          moon::text(id(history_hint), moon::lang::collecting());
+          moon::text(id(music_title), moon::lang::bluetooth_title());
+          moon::text(id(weather_title), moon::lang::forecast());
+          moon::text(id(settings_title), moon::lang::settings());
+          moon::text(id(settings_back), moon::lang::back());
+          moon::text(id(key_back), moon::lang::back());
+          moon::text(id(wifi_link), moon::lang::wifi_setup());
+          moon::text(id(key_link), moon::lang::ha_key());
+          moon::text(id(pair_link), moon::lang::pair_bt());
+          moon::text(id(bt_prompt_title), moon::lang::pair_title());
+          moon::text(id(bt_prompt_hint), moon::lang::pair_check());
+          moon::text(id(bt_prompt_no), moon::lang::pair_reject());
+          moon::text(id(bt_prompt_yes), moon::lang::pair_confirm());
+          moon::text(id(record_label), moon::lang::record());
+          moon::text(id(replay_label), moon::lang::play_recording());
+          moon::text(id(tone_label), moon::lang::test_tone());
+          moon::text(id(stop_label), moon::lang::stop());
+          moon::text(id(key_title), moon::lang::ha_key());
+          moon::text(id(key_info), moon::lang::copy_key());
+          moon::text(id(key_tip), moon::lang::key_tip());
+          moon::text(id(wifi_title), moon::lang::wifi_setup());
+          moon::text(id(wifi_back), moon::lang::back());
+          moon::text(id(ap_wait), moon::lang::hotspot_start());
+          moon::text(id(ap_info), moon::lang::hotspot_join());
+          moon::text(id(ap_tip), moon::lang::portal_hint());
+          moon::text(id(touch_link), moon::lang::setup_screen());
+          moon::text(id(qr_link), moon::lang::qr_code());
+          moon::text(id(scan_link), moon::lang::rescan());
+          moon::text(id(join_link), moon::lang::join());
+  - id: hide_ha_key
+    mode: restart
+    then:
+      - delay: 60s
+      - lvgl.page.show: dashboard_page
+  - id: show_tab
+    parameters:
+      tab: int
+    then:
+      - lambda: |-
+          lv_obj_t *labels[] = {id(nav_text0), id(nav_text1), id(nav_text2), id(nav_text3)};
+          lv_obj_t *icons[] = {id(nav_pic0), id(nav_pic1), id(nav_pic2), id(nav_pic3)};
+          for (int i = 0; i < 4; ++i) {
+            auto color = i == tab ? moon::ACCENT : moon::MUTED;
+            moon::tint(icons[i], color);
+            lv_obj_set_style_text_color(labels[i], lv_color_hex(color), 0);
+          }
+          lv_obj_set_x(id(underline), 42 + tab * 108);
+          lv_obj_set_hidden(id(mini_clock), tab == 0);
+          lv_obj_set_hidden(id(navigation), false);
+      - script.execute: update_dashboard
+  - id: update_relays
+    then:
+      - lambda: |-
+          for (auto *obj : {id(rocker_1), id(rocker_2), id(rocker_3)})
+            lv_obj_set_hidden(obj, id(single_layout));
+          lv_obj_set_hidden(id(single_rocker), !id(single_layout));
+          moon::text(id(layout_text), id(single_layout) ? moon::lang::triple() : moon::lang::single());
+          moon::relay(id(rocker_1), id(lamp_0), id(name_0), id(state_0), id(relay_1).state);
+          moon::relay(id(rocker_2), id(lamp_1), id(name_1), id(state_1), id(relay_2).state);
+          moon::relay(id(rocker_3), id(lamp_2), id(name_2), id(state_2), id(relay_3).state);
+          moon::relay(id(single_rocker), id(pendant), id(single_name), id(single_state), id(relay_1).state);
+  - id: update_dashboard
+    then:
+      - lambda: |-
+          auto now = id(ha_clock).now();
+          char buf[64] = "--:--";
+          if (now.is_valid()) now.strftime(buf, sizeof(buf), "%H:%M");
+          moon::text(id(mini_clock), buf);
+          const bool wifi_up = id(radio).is_connected();
+          const bool online = wifi_up && api::global_api_server->is_connected(true);
+          if (id(dashboard_page).is_showing()) {
+            moon::text(id(dashboard_time), buf);
+            if (!now.is_valid()) {
+              moon::text(id(dashboard_date), moon::lang::waiting_time());
+              return;
+            }
+            moon::format_date(buf, sizeof(buf), now);
+            moon::text(id(dashboard_date), buf);
+          } else if (id(indoor_page).is_showing()) {
+            moon::reading(id(indoor_temp_label), id(indoor_temperature).state, "%.1f");
+            moon::reading(id(indoor_rh_label), id(indoor_humidity).state, "%.0f");
+            moon::history.draw(id(trend).obj, id(last_point), id(peak), id(trough), id(history_hint));
+            lv_obj_t *labels[] = {id(hour0), id(hour1), id(hour2), id(hour3)};
+            for (int i = 0; i < 4; ++i) {
+              if (now.is_valid())
+                snprintf(buf, sizeof(buf), "%02d:%02d", (now.hour + 18 + 2*i)%24, now.minute);
+              else snprintf(buf, sizeof(buf), "-%dh", 6-2*i);
+              moon::text(labels[i], buf);
+            }
+          } else if (id(music_page).is_showing()) {
+            const bool playing = jc_bt::playing();
+            const bool connected = jc_bt::connected && !jc_bt::failed;
+            const auto cover = jc_cover::poll(connected && jc_bt::remote);
+            const auto info = jc_bt::track(cover.linked);
+            static esphome::image::Image artwork(reinterpret_cast<const uint8_t *>(jc_cover::pixels), 120, 120,
+                                        esphome::image::IMAGE_TYPE_RGB565, esphome::image::TRANSPARENCY_OPAQUE);
+            moon::picture(id(album_cover), cover.visible ? &artwork : id(pic_vinyl));
+            if (cover.changed) lv_obj_invalidate(id(album_cover));
+            const char *title = jc_bt::failed || ${thermal_test} ? moon::lang::bt_unavailable() :
+                !jc_bt::ready ? moon::lang::bt_start() : !connected ? (jc_bt::pairing ? moon::lang::pairing() : moon::lang::tap_pair()) :
+                info.title[0] ? info.title : playing ? moon::lang::playing() : moon::lang::connected();
+            jc_glyphs::title.set(title);
+            jc_glyphs::artist.set(!connected ? "JC4848F540" : info.artist[0] ? info.artist :
+                       playing ? moon::lang::bluetooth_music() : moon::lang::start_on_phone());
+            moon::picture(id(playback_icon), playing ? id(pic_pause) : id(pic_play));
+            int percent = 0;
+            if (info.duration_ms > 0 && info.position_ms >= 0) {
+              int t = std::min(info.position_ms, info.duration_ms) / 1000, total = info.duration_ms / 1000;
+              snprintf(buf, sizeof(buf), "%d:%02d / %d:%02d", t/60, t%60, total/60, total%60);
+              percent = int(std::min(100LL, 100LL * info.position_ms / info.duration_ms));
+            } else snprintf(buf, sizeof(buf), "--:-- / --:--");
+            moon::text(id(duration_text), buf);
+            if (lv_bar_get_value(id(progress_bar)) != percent)
+              lv_bar_set_value(id(progress_bar), percent, LV_ANIM_OFF);
+          } else if (id(weather_page).is_showing()) {
+            moon::WeatherIcons icons{id(pic_sun), id(pic_night), id(pic_partly), id(pic_daycloud), id(pic_cloud),
+                                    id(pic_rain), id(pic_storm), id(pic_snow), id(pic_mist), id(pic_wind)};
+            moon::weather(icons, online, now.is_valid() ? now.hour : -1, "${temperature_unit}", id(outside), id(condition_text),
+                          id(condition_detail), id(weather_icon), id(forecast_hint),
+                          {id(forecast_time0), id(forecast_time1), id(forecast_time2), id(forecast_time3)},
+                          {id(forecast_pic0), id(forecast_pic1), id(forecast_pic2), id(forecast_pic3)},
+                          {id(forecast_value0), id(forecast_value1), id(forecast_value2), id(forecast_value3)});
+          } else if (id(settings_page).is_showing() || id(ha_key_page).is_showing()) {
+            // 只显示路由器分配的当前地址，断线时清除旧值，忽略配网热点。
+            char address[4 + network::IP_ADDRESS_BUFFER_SIZE] = "IP: --";
+            if (wifi_up) {
+              const auto ip = id(radio).wifi_sta_ip_addresses()[0];
+              if (ip.is_ip4() && ip.is_set()) ip.str_to(address + 4);
+            }
+            const bool key_page = id(ha_key_page).is_showing();
+            moon::text(key_page ? id(key_ip) : id(settings_ip), address);
+            if (key_page) return;
+            moon::text(id(sr_label), moon::voice_status(${thermal_test} ? "SR off" : jc_sr::status()));
+            moon::text(id(bt_label), moon::bt_status(${thermal_test} ? "Off" : jc_bt::status()));
+            moon::text(id(audio_status), moon::audio_status(jc_audio::status()));
+            moon::text(id(ha_status), !wifi_up ? moon::lang::wifi_offline() :
+                       online ? moon::lang::ha_connected() : moon::lang::ha_wait());
+          }

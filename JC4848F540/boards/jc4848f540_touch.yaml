@@ -1,0 +1,17 @@
+# ST7102 的状态、分辨率和 7 字节触点记录与 ESPHome 内置 ST7123 读取方式一致。
+# 此兼容配置不校验 ST7102 的帧校验和。0xAA 写地址换算为 7 位地址 0x55。
+touchscreen:
+  - platform: st7123
+    id: touch
+    display: lcd
+    i2c_id: control_bus
+    address: 0x55
+    interrupt_pin: GPIO45
+    reset_pin: GPIO60
+    # 先复位触控，等 LCD 初始化结束后才进入轮询和中断处理。
+    setup_priority: 750
+    calibration:
+      x_min: 0
+      x_max: 479
+      y_min: 0
+      y_max: 479

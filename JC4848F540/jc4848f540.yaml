@@ -1,0 +1,50 @@
+substitutions:
+  setup_ap_prefix: JC4848
+  weather_entity: weather.forecast_home
+  dashboard_timezone: Asia/Shanghai
+  # 高电平吸合。低电平吸合的底板改为 "true"。
+  relay_inverted: "false"
+
+esphome:
+  name: jc4848f540
+  friendly_name: Guition JC4848F540
+  name_add_mac_suffix: true
+
+mdns:
+  disabled: false
+
+packages:
+  board: !include boards/jc4848f540.yaml
+  touch: !include boards/jc4848f540_touch.yaml
+  wifi_setup: !include boards/jc_ui/provisioning.yaml
+  weather: !include boards/jc_ui/weather.yaml
+  relays: !include boards/jc4848f540_relays.yaml
+  climate_sensor: !include boards/jc4848f540_sht4x.yaml
+  audio: !include boards/jc4848f540_audio.yaml
+  voice: !include boards/voice/voice.yaml
+  power: !include boards/jc4848f540_power.yaml
+  layout: !include boards/jc_ui/dashboard.yaml
+  resources: !include boards/jc_ui/assets.yaml
+  # GPIO46 用于第三路继电器，与 RS485 TX 冲突。
+
+# 首次上电扫码配网或在触屏选择网络，断网 60 秒后重新开放热点。
+wifi:
+  ap:
+    password: !secret jc4848f540_ap_password
+    ap_timeout: 60s
+    manual_ip:
+      static_ip: 192.168.4.1
+      gateway: 192.168.4.1
+      subnet: 255.255.255.0
+
+captive_portal:
+
+# API 密钥由设备首次启动时生成，配对前可在设置页查看。
+api:
+  reboot_timeout: 0s
+  encryption:
+
+ota:
+  - platform: esphome
+    encryption:
+      key: !secret jc4848f540_ota_key

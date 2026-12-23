@@ -1,0 +1,18 @@
+{
+  "domain": "jc_glyphs",
+  "name": "JC4848F540 Glyphs",
+  "version": "1.2.0",
+  "codeowners": [
+    "@Deep-start9527"
+  ],
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "requirements": [
+    "Pillow>=10.0.0",
+    "fonttools>=4.60.2"
+  ],
+  "config_flow": true,
+  "single_config_entry": true,
+  "documentation": "https://github.com/Deep-start9527/ha-jc-glyphs",
+  "issue_tracker": "https://github.com/Deep-start9527/ha-jc-glyphs/issues"
+}

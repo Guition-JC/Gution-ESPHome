@@ -1,0 +1,126 @@
+# 在 HA 的 ESPHome 集成中允许设备执行操作即可启用主动预报。
+# 不授权时仍能通过原生 API 订阅指定实体的实况，无需 HA 令牌或自动化。
+substitutions:
+  weather_entity: weather.forecast_home
+  temperature_unit: "°C"
+
+esphome:
+  includes:
+    - boards/jc_ui/weather.h
+
+text_sensor:
+  - platform: homeassistant
+    id: ha_condition
+    entity_id: ${weather_entity}
+    internal: true
+    on_value:
+      - lambda: |-
+          if (x.empty() || x == "unavailable" || x == "unknown" || x == "None")
+            jc_weather::live = {};
+          else
+            jc_weather::live.condition = x;
+  - platform: homeassistant
+    id: ha_temperature_unit
+    entity_id: ${weather_entity}
+    attribute: temperature_unit
+    internal: true
+    on_value:
+      - lambda: jc_weather::live.unit = x;
+
+sensor:
+  - platform: homeassistant
+    id: ha_temperature
+    entity_id: ${weather_entity}
+    attribute: temperature
+    internal: true
+    on_value:
+      - lambda: jc_weather::live.temperature = x;
+  - platform: homeassistant
+    id: ha_weather_humidity
+    entity_id: ${weather_entity}
+    attribute: humidity
+    internal: true
+    on_value:
+      - lambda: jc_weather::live.humidity = x;
+
+api:
+  on_client_synced:
+    - if:
+        condition:
+          lambda: return client_info.starts_with("Home Assistant");
+        then:
+          - script.execute: refresh_weather
+  on_client_disconnected:
+    - if:
+        condition:
+          lambda: return client_info.starts_with("Home Assistant");
+        then:
+          - lambda: jc_weather::disconnect();
+
+interval:
+  - interval: 15min
+    then:
+      - script.execute: refresh_weather
+
+script:
+  - id: refresh_weather
+    then:
+      - if:
+          condition:
+            and:
+              - api.connected:
+                  state_subscription_only: true
+              # HA 拒绝操作时可能不返回响应。每个连接最多保留一个待处理请求。
+              - lambda: return !jc_weather::pending;
+          then:
+            - lambda: jc_weather::clear_forecast();
+            - script.execute:
+                id: request_weather
+                daily: !lambda return jc_weather::daily_only;
+
+  - id: request_weather
+    parameters:
+      daily: bool
+    then:
+      - lambda: jc_weather::pending = true;
+      - homeassistant.action:
+          action: weather.get_forecasts
+          data:
+            type: !lambda 'return daily ? "daily" : "hourly";'
+          data_template:
+            entity_id: >-
+              {% set preferred = '${weather_entity}' %}
+              {% set available = states.weather | rejectattr('state', 'in', ['unknown', 'unavailable'])
+                 | map(attribute='entity_id') | sort %}
+              {{ preferred if preferred in available else available | first | default(preferred) }}
+          capture_response: true
+          # 只传需要的几条记录。HA 按所在地时区解析供应商的 UTC 时间。
+          response_template: >-
+            {% set e = response | first %}
+            {% set ns = namespace(rows=[]) %}
+            {% for row in (response[e].get('forecast') or [])[:8] %}
+              {% set dt = as_datetime(row.get('datetime'), none) %}
+              {% if dt %}
+                {% set local = as_local(dt) %}
+                {% set ns.rows = ns.rows + [dict(date=local.strftime('%Y-%m-%d'),
+                    hour=local.hour, stamp=as_timestamp(local) | int,
+                    condition=row.get('condition'), temperature=row.get('temperature'),
+                    low=row.get('templow'))] %}
+              {% endif %}
+            {% endfor %}
+            {{ dict(entity=e, condition=states(e), unit=state_attr(e, 'temperature_unit'),
+                    temperature=state_attr(e, 'temperature'), humidity=state_attr(e, 'humidity'),
+                    features=state_attr(e, 'supported_features'), today=now().strftime('%Y-%m-%d'),
+                    now=as_timestamp(now()) | int, rows=ns.rows) }}
+          on_success:
+            - lambda: |-
+                if (jc_weather::accept(response["response"].as<JsonObjectConst>(), daily, "${weather_entity}"))
+                  id(request_weather).execute(true);
+          on_error:
+            - lambda: |-
+                jc_weather::pending = false;
+                ESP_LOGW("weather", "%s: %s", daily ? "daily" : "hourly", error.c_str());
+                if (!daily && api::global_api_server->is_connected(true))
+                  id(request_weather).execute(true);
+                else
+                  jc_weather::daily_only = false;

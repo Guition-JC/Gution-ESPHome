@@ -1,0 +1,111 @@
+key	px	width	zh	en	ko	ja	pt-BR	de	fr	ru
+key_unavailable	18	430	密钥不可用	Key unavailable	키를 사용할 수 없음	キーが使えません	Chave indisponível	Schlüssel fehlt	Clé indisponible	Ключ недоступен
+password	18	256	密码	Password	비밀번호	パスワード	Senha	Passwort	Mot de passe	Пароль
+lights	18	100	开关	Lights	조명	照明	Luzes	Licht	Lumières	Свет
+indoor	18	100	室内	Indoor	실내	室内	Ambiente	Innen	Intérieur	Комната
+music	18	100	音乐	Music	음악	音楽	Música	Musik	Musique	Музыка
+weather	18	100	天气	Weather	날씨	天気	Tempo	Wetter	Météo	Погода
+main_light	24	128	主灯	Main	메인등	主照明	Principal	Decke	Plafond	Люстра
+strip	24	128	灯带	Strip	줄 조명	テープ灯	Fita LED	LED-Band	Ruban	Лента
+desk	24	128	台灯	Desk	스탠드	卓上灯	Mesa	Tisch	Bureau	Лампа
+living_room	28	290	客厅主灯	Living room	거실 메인등	リビング照明	Luz da sala	Wohnzimmer	Salon	Гостиная
+indoor_title	28	218	室内环境	Indoor	실내 환경	室内環境	Ambiente	Raumklima	Intérieur	В комнате
+temp	20	136	温度	Temp	온도	温度	Temp.	Temp.	Temp.	Темп.
+humidity	20	128	相对湿度	Humidity	상대 습도	相対湿度	Umidade	Feuchte	Humidité	Влажность
+temperature_trend	20	208	温度变化	Temperature	온도 변화	温度変化	Temperatura	Temperatur	Température	Температура
+last_six_hours	18	170	近 6 小时	Last 6 hours	최근 6시간	過去6時間	Últimas 6 h	Letzte 6 Std.	Dernières 6 h	За 6 часов
+collecting	18	232	正在采集温度	Collecting data	온도 측정 중	温度を測定中	Coletando dados	Messung läuft	Mesure en cours	Идёт замер
+bluetooth_title	28	218	蓝牙音乐	Bluetooth	블루투스 음악	Bluetooth音楽	Bluetooth	Bluetooth	Bluetooth	Bluetooth
+forecast	28	218	天气预报	Weather	일기 예보	天気予報	Previsão	Wetter	Météo	Прогноз
+settings	28	172	设备设置	Settings	기기 설정	端末設定	Ajustes	Optionen	Réglages	Настройки
+back	18	90	返回	Back	뒤로	戻る	Voltar	Zurück	Retour	Назад
+wifi_setup	20,28	172	Wi-Fi 配网	Wi-Fi setup	Wi-Fi 설정	Wi-Fi設定	Wi-Fi	WLAN	Wi-Fi	Wi-Fi
+ha_key	20,28	172	HA 密钥	HA key	HA 키	HAキー	Chave HA	HA-Key	Clé HA	Ключ HA
+pair_bt	20	194	蓝牙配对 120 秒	Pair BT / 120 s	BT 페어링 120초	BTペアリング120秒	Parear BT / 120 s	BT koppeln / 120 s	Associer BT / 120 s	Связать BT / 120 с
+pair_title	28	432	蓝牙配对	Bluetooth pairing	블루투스 페어링	Bluetoothペアリング	Pareamento Bluetooth	Bluetooth-Kopplung	Association Bluetooth	Сопряжение Bluetooth
+pair_check	18	432	配对码与手机上显示的一致吗？	Does the code match the one on your phone?	휴대전화에 표시된 코드와 일치하나요?	スマホのコードと一致しますか？	O código é o mesmo do celular?	Stimmt der Code mit dem am Handy überein?	Le code correspond à celui du téléphone ?	Код совпадает с кодом на телефоне?
+pair_reject	20	184	拒绝	Reject	거절	拒否	Recusar	Ablehnen	Refuser	Отклонить
+pair_confirm	20	184	确认配对	Pair	페어링	ペアリング	Parear	Koppeln	Associer	Подключить
+record	18	188	录音 5 秒	Record 5 s	5초 녹음	5秒録音	Gravar 5 s	5 s aufnehmen	Enregistrer 5 s	Запись 5 с
+play_recording	18	188	回放录音	Play recording	녹음 재생	録音を再生	Ouvir gravação	Abspielen	Écouter	Прослушать
+test_tone	18,16	188	测试音	Test tone	테스트음	テスト音	Som de teste	Testton	Son de test	Тест звука
+stop	18	188	停止	Stop	정지	停止	Parar	Stopp	Arrêter	Стоп
+copy_key	20	454	扫码复制 ESPHome 加密密钥	Scan to copy the ESPHome key	스캔하여 ESPHome 암호화 키 복사	スキャンしてESPHome暗号化キーをコピー	Escaneie para copiar a chave do ESPHome	Scannen und ESPHome-Schlüssel kopieren	Scannez pour copier la clé ESPHome	Сканируйте QR для ключа ESPHome
+key_tip	16	454	请妥善保管密钥，60 秒后自动关闭	Keep private. Closes in 60 seconds.	키를 안전하게 보관하세요. 60초 후 닫힙니다	キーは厳重に保管してください。60秒後に閉じます	Não compartilhe. Fecha em 60 s.	Geheim halten. Schließt in 60 s.	Clé privée. Fermeture dans 60 s.	Не сообщайте ключ. Закрытие через 60 с.
+hotspot_start	18	454	正在启动配网热点	Starting hotspot...	핫스팟 시작 중	アクセスポイントを起動中	Iniciando ponto de acesso...	Hotspot startet...	Démarrage du point d'accès...	Запуск точки доступа...
+hotspot_join	18	454	扫码加入设备热点	Scan to join the setup hotspot	스캔하여 기기 핫스팟에 연결	スキャンして端末のWi-Fiに接続	Escaneie para entrar na rede do painel	Scannen und mit dem Hotspot verbinden	Scannez pour rejoindre le réseau du panneau	Сканируйте для подключения к сети панели
+portal_hint	16	454	未弹出配网页时，请打开 192.168.4.1	No pop-up? Open 192.168.4.1	설정 화면이 안 뜨면 192.168.4.1에 접속하세요	画面が開かない場合は192.168.4.1にアクセス	Não abriu? Acesse 192.168.4.1	Kein Fenster? 192.168.4.1 öffnen	Si rien ne s'affiche, ouvrez 192.168.4.1	Нет окна? Откройте 192.168.4.1
+setup_screen	20	232	在屏幕上配网	Set up on screen	화면에서 Wi-Fi 설정	画面でWi-Fiを設定	Configurar na tela	Am Display einrichten	Configurer à l'écran	Настроить на экране
+qr_code	18	112	二维码	QR code	QR 코드	QRコード	Código QR	QR-Code	Code QR	QR-код
+rescan	18	90	重新扫描	Rescan	다시 검색	再検索	Buscar	Suchen	Relancer	Поиск
+join	18	120	连接	Connect	연결	接続	Conectar	Verbinden	Connexion	Подключить
+triple	20	186	切换到三路	Triple layout	버튼 3개로 전환	3灯表示に切替	3 botões	3 Schalter	3 boutons	3 кнопки
+single	20	186	切换到单路	Single layout	버튼 1개로 전환	1灯表示に切替	1 botão	1 Schalter	1 bouton	1 кнопка
+waiting_time	24	410	等待时间同步	Waiting for time	시간 동기화 대기 중	時刻同期待ち	Sincronizando hora	Uhrzeit wird geladen	Synchro de l'heure	Сверка времени
+bt_unavailable	28,16	268	蓝牙不可用	BT unavailable	BT 사용 불가	BT使用不可	BT indisponível	BT nicht verfügbar	BT indisponible	BT недоступен
+bt_start	28,16	268	蓝牙启动中	Starting BT	BT 시작 중	BT起動中	Iniciando BT	BT startet	Démarrage BT	Запуск BT
+pairing	28	268	正在配对	Pairing...	페어링 중	ペアリング中	Pareando...	Koppeln...	Association...	Сопряжение...
+tap_pair	28	268	点击配对	Tap to pair	눌러서 페어링	タップでペアリング	Toque para parear	BT koppeln	Toucher pour lier	Подключить BT
+playing	28	268	正在播放	Playing	재생 중	再生中	Tocando	Wiedergabe	Lecture	Играет
+connected	28	268	蓝牙已连接	Connected	BT 연결됨	BT接続済み	Conectado	Verbunden	Connecté	Подключено
+bluetooth_music	20	268	蓝牙音乐	Bluetooth music	블루투스 음악	Bluetooth音楽	Música Bluetooth	Bluetooth-Musik	Musique Bluetooth	Музыка Bluetooth
+start_on_phone	20	268	请在手机上开始播放	Start music on phone	휴대폰에서 재생하세요	スマホで再生してください	Toque música no celular	Musik am Handy starten	Lancez le son sur mobile	Включите на телефоне
+wifi_offline	18	238	Wi-Fi 未连接	Wi-Fi offline	Wi-Fi 연결 안 됨	Wi-Fi未接続	Wi-Fi desconectado	WLAN getrennt	Wi-Fi hors ligne	Нет Wi-Fi
+ha_connected	18	238	Home Assistant 已连接	HA connected	HA 연결됨	HA接続済み	HA conectado	HA verbunden	HA connecté	HA подключён
+ha_wait	18	238	等待 Home Assistant 连接	Waiting for HA	HA 연결 대기 중	HA接続待ち	Aguardando HA	Warte auf HA	En attente de HA	Ожидание HA
+listening	16	210	语音聆听中	Listening	듣는 중	聞き取り中	Ouvindo	Hört zu	À l'écoute	Слушаю
+wake_word	16	210	等待唤醒	Wake word	호출어 대기 중	呼びかけ待ち	Aguardando ativação	Warte auf Aktivierung	En veille	Жду активации
+no_commands	16	210	暂无命令	No commands	등록된 명령 없음	コマンドなし	Sem comandos	Keine Befehle	Aucune commande	Нет команд
+voice_start	16	210	语音启动中	Starting voice	음성 인식 시작 중	音声認識を起動中	Iniciando voz	Sprachsteuerung startet	Commande vocale...	Запуск голоса
+voice_off	16	210	语音不可用	Voice unavailable	음성 인식 불가	音声認識不可	Voz indisponível	Sprachsteuerung aus	Voix indisponible	Голос недоступен
+bt_playing	16	210	蓝牙播放中	BT playing	BT 재생 중	BT再生中	Tocando via BT	BT-Wiedergabe	Lecture BT	Музыка по BT
+bt_connected	16	210	蓝牙已连接	BT connected	BT 연결됨	BT接続済み	BT conectado	BT verbunden	BT connecté	BT подключён
+bt_pairing	16	210	蓝牙配对中	BT pairing	BT 페어링 중	BTペアリング中	Pareando BT	BT wird gekoppelt	Association BT	Сопряжение BT
+bt_offline	16	210	蓝牙未连接	BT offline	BT 연결 안 됨	BT未接続	BT desconectado	BT getrennt	BT hors ligne	BT отключён
+audio_start	16	430	音频启动中	Starting audio	오디오 시작 중	オーディオ起動中	Iniciando áudio	Audio startet	Démarrage audio	Запуск звука
+bt_music	16	430	蓝牙音乐	BT music	블루투스 음악	Bluetooth音楽	Música BT	BT-Musik	Musique BT	Музыка BT
+no_recording	16	430	暂无录音	No recording	녹음 없음	録音なし	Sem gravação	Keine Aufnahme	Aucun enregistrement	Нет записи
+recording_ready	16	430	录音就绪	Recording ready	녹음 완료	録音完了	Gravação pronta	Aufnahme bereit	Enregistrement prêt	Запись готова
+recording	16	430	正在录音	Recording...	녹음 중	録音中	Gravando...	Aufnahme läuft...	Enregistrement...	Идёт запись...
+playing_recording	16	430	正在回放	Playing...	녹음 재생 중	録音を再生中	Reproduzindo...	Wiedergabe läuft...	Lecture...	Воспроизведение...
+audio_off	16	430	音频不可用	Audio unavailable	오디오 사용 불가	オーディオ使用不可	Áudio indisponível	Audio nicht verfügbar	Audio indisponible	Звук недоступен
+relay_on	18,20	126	已开启	ON	켜짐	オン	Ligado	Ein	Marche	Вкл.
+relay_off	18,20	126	已关闭	OFF	꺼짐	オフ	Desligado	Aus	Arrêt	Выкл.
+sunny	24	184	晴	Sunny	맑음	晴れ	Ensolarado	Sonnig	Ensoleillé	Солнечно
+clear_night	24	184	晴夜	Clear	맑은 밤	快晴	Céu limpo	Klar	Ciel clair	Ясно
+partly_cloudy	24	184	多云	Clouds	구름 많음	晴れ時々曇り	Sol e nuvens	Wolkig	Éclaircies	Облачно
+cloudy	24	184	阴	Cloudy	흐림	曇り	Nublado	Bedeckt	Couvert	Пасмурно
+fog	24	184	雾	Fog	안개	霧	Neblina	Nebel	Brouillard	Туман
+wind	24	184	有风	Wind	바람	風あり	Vento	Windig	Vent	Ветрено
+rain	24	184	雨	Rain	비	雨	Chuva	Regen	Pluie	Дождь
+heavy_rain	24	184	大雨	Rain	폭우	大雨	Chuva forte	Starkregen	Forte pluie	Ливень
+hail	24	184	冰雹	Hail	우박	ひょう	Granizo	Hagel	Grêle	Град
+snow	24	184	雪	Snow	눈	雪	Neve	Schnee	Neige	Снег
+sleet	24	184	雨夹雪	Sleet	진눈깨비	みぞれ	Chuva e neve	Schneeregen	Pluie et neige	Мокрый снег
+storm	24	184	雷暴	Storm	뇌우	雷雨	Trovoadas	Gewitter	Orage	Гроза
+alert	24	184	异常	Alert	기상 이변	異常気象	Alerta	Warnung	Alerte	Тревога
+no_data	24	184	暂无数据	No data	데이터 없음	データなし	Sem dados	Keine Daten	Indisponible	Нет данных
+offline	24	184	离线	Offline	오프라인	オフライン	Sem conexão	Offline	Hors ligne	Нет связи
+high_low	20	380	最高 %.0f°    最低 %.0f°	High %.0f°    Low %.0f°	최고 %.0f°    최저 %.0f°	最高 %.0f°    最低 %.0f°	Máx. %.0f°    Mín. %.0f°	Max. %.0f°    Min. %.0f°	Max. %.0f°    Min. %.0f°	Макс. %.0f°    Мин. %.0f°
+humidity_detail	20	380	相对湿度 %.0f%%	Humidity %.0f%%	상대 습도 %.0f%%	相対湿度 %.0f%%	Umidade %.0f%%	Luftfeuchte %.0f%%	Humidité %.0f%%	Влажность %.0f%%
+wait_weather	20	380	等待 HA 连接	Waiting for HA	HA 연결 대기 중	HA接続待ち	Aguardando HA	Warte auf HA	En attente de HA	Ожидание HA
+no_forecast	18	454	暂无预报，请检查 HA 操作权限和天气源	No forecast. Check HA access and source.	예보 없음. HA 권한과 날씨 출처를 확인하세요	予報なし。HAの権限と天気情報源を確認	Sem previsão. Confira acesso e fonte no HA.	HA-Zugriff und Wetterquelle prüfen.	Vérifiez les droits et la source météo HA.	Проверьте права и источник погоды в HA.
+connect_forecast	18	454	连接 Home Assistant 后显示天气预报	Connect Home Assistant for forecasts.	HA에 연결하면 일기 예보가 표시됩니다	HAに接続すると天気予報を表示します	Conecte o HA para ver a previsão.	Für die Vorhersage mit HA verbinden.	Connectez HA pour les prévisions.	Подключите HA для прогноза погоды.
+scanning	16	410	扫描中	Scanning...	검색 중	検索中	Buscando...	Suche...	Recherche...	Поиск...
+search_wifi	16	444	正在搜索 2.4 GHz 网络	Scanning 2.4 GHz networks...	2.4 GHz 네트워크 검색 중	2.4 GHzネットワークを検索中	Buscando redes de 2,4 GHz...	Suche 2,4-GHz-Netze...	Recherche de réseaux 2,4 GHz...	Поиск сетей 2,4 ГГц...
+no_networks	16	410	未找到网络	No networks	네트워크 없음	ネットワークなし	Nenhuma rede	Keine Netze	Aucun réseau	Нет сетей
+no_results	16	444	未找到网络，请重新扫描	No networks found. Tap Rescan.	네트워크가 없습니다. 다시 검색하세요	ネットワークがありません。再検索してください	Nenhuma rede. Toque em Buscar.	Keine Netze. Erneut suchen.	Aucun réseau. Relancez la recherche.	Сетей нет. Повторите поиск.
+select_wifi	16	444	选择网络并输入密码	Select a network and enter password.	네트워크를 선택하고 비밀번호를 입력하세요	ネットワークを選びパスワードを入力してください	Escolha a rede e digite a senha.	Netz wählen und Passwort eingeben.	Choisissez un réseau et saisissez le mot de passe.	Выберите сеть и введите пароль.
+wait_scan	16	444	请等待扫描完成或重新扫描	Wait for scan or tap Rescan.	검색을 기다리거나 다시 검색하세요	検索完了を待つか再検索してください	Aguarde ou toque em Buscar.	Warten oder erneut suchen.	Patientez ou relancez la recherche.	Подождите или повторите поиск.
+password_length	16	444	密码长度应为 8 到 63 个字符	Use 8 to 63 characters.	비밀번호는 8~63자로 입력하세요	パスワードは8～63文字で入力してください	Use de 8 a 63 caracteres.	8 bis 63 Zeichen eingeben.	Utilisez de 8 à 63 caractères.	Введите от 8 до 63 символов.
+connecting	16	444	正在连接	Connecting...	연결 중	接続中	Conectando...	Verbindung läuft...	Connexion...	Подключение...
+join_failed	16	444	连接失败，请检查密码后重试	Failed. Check password and retry.	연결 실패. 비밀번호를 확인하고 다시 시도하세요	接続失敗。パスワードを確認し再試行してください	Falha. Confira a senha e tente de novo.	Fehler. Passwort prüfen und erneut versuchen.	Échec. Vérifiez le mot de passe et réessayez.	Сбой. Проверьте пароль и повторите попытку.
+languages	18	132	简体中文	English	한국어	日本語	Português (BR)	Deutsch	Français	Русский
+weekday_sun	24	68	日	Sun	일	日	dom	So	dim.	вс
+weekday_mon	24	68	一	Mon	월	月	seg	Mo	lun.	пн
+weekday_tue	24	68	二	Tue	화	火	ter	Di	mar.	вт
+weekday_wed	24	68	三	Wed	수	水	qua	Mi	mer.	ср
+weekday_thu	24	68	四	Thu	목	木	qui	Do	jeu.	чт
+weekday_fri	24	68	五	Fri	금	金	sex	Fr	ven.	пт
+weekday_sat	24	68	六	Sat	토	土	sáb	Sa	sam.	сб
+open_wifi	16	140	开放	open	공개	公開	aberta	offen	ouvert	открытая

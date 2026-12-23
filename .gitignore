@@ -1,0 +1,13 @@
+.esphome/
+.device-builder*
+.receiver_peers.json
+.offloader_pairings.json
+.DS_Store
+[sS][eE][cC][rR][eE][tT][sS].[yY][aA][mM][lL]
+[sS][eE][cC][rR][eE][tT][sS].[yY][mM][lL]
+[sS][eE][cC][rR][eE][tT][sS].*.[yY][aA][mM][lL]
+[sS][eE][cC][rR][eE][tT][sS].*.[yY][mM][lL]
+
+__pycache__/
+*.py[cod]
+.venv/

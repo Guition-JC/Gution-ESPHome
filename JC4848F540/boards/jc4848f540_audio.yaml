@@ -1,0 +1,63 @@
+esp32:
+  framework:
+    components:
+      - name: espressif/esp_codec_dev
+        ref: "1.6.2"
+    advanced:
+      include_builtin_idf_components: [esp_driver_i2s, esp_adc]
+    sdkconfig_options:
+      CONFIG_CODEC_ES8389_SUPPORT: "y"
+
+esphome:
+  includes:
+    - boards/jc4848f540_audio.h
+  on_boot:
+    - priority: 380
+      then:
+        - lambda: |-
+            if (!id(control_bus).is_failed() && !id(audio_pa).is_failed())
+              jc_audio::begin(id(control_bus).get_port(), id(audio_pa), ${thermal_test});
+            else
+              jc_audio::state.store(jc_audio::FAILED);
+  on_shutdown:
+    then:
+      - lambda: jc_audio::shutdown();
+      - output.turn_off: audio_pa
+
+# 录音仅保存在 PSRAM 中，最多 5 秒，下一次录音覆盖上一段。
+button:
+  - platform: template
+    id: audio_record
+    name: "Record 5s"
+    internal: true
+    on_press:
+      - lambda: jc_audio::request(jc_audio::RECORD);
+  - platform: template
+    id: audio_play
+    name: "Play recording"
+    internal: true
+    on_press:
+      - lambda: jc_audio::request(jc_audio::PLAY);
+  - platform: template
+    id: audio_tone
+    name: "Test tone"
+    internal: true
+    on_press:
+      - lambda: jc_audio::request(jc_audio::TONE);
+  - platform: template
+    id: audio_stop
+    name: "Stop audio"
+    internal: true
+    on_press:
+      - lambda: jc_audio::stop();
+
+text_sensor:
+  - platform: template
+    id: audio_state
+    name: "Audio status"
+    internal: true
+    update_interval: 250ms
+    lambda: |-
+      const char *value = jc_audio::status();
+      if (id(audio_state).state == value) return {};
+      return {value};

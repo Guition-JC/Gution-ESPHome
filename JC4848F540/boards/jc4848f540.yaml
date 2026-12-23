@@ -1,0 +1,215 @@
+substitutions:
+  thermal_test: "false"
+
+# Guition JC4848F540，ESP32-S31，16 MB Flash / 16 MB PSRAM
+# 引脚和时序取自 guition_boards/jc4848f540/board_{devices,peripherals}.yaml。
+esp32:
+  variant: esp32s31
+  flash_size: 16MB
+  flash_mode: qio
+  flash_frequency: 80MHz
+  cpu_frequency: 320MHz
+  toolchain: esp-idf
+  framework:
+    type: esp-idf
+    advanced:
+      execute_from_psram: true
+
+psram:
+  mode: octal
+  speed: 200MHz
+  ignore_not_found: false
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+
+# ST7102 触摸、SHT4x 与 ES8389 共用，音频包复用此总线。
+i2c:
+  id: control_bus
+  sda: GPIO2
+  scl: GPIO3
+  frequency: 100kHz
+  scan: false
+
+# 等 RGB 初始化后再输出背光，亮度与占空比线性对应。
+light:
+  - platform: monochromatic
+    id: panel_light
+    name: "Display Backlight"
+    internal: ${thermal_test}
+    output: panel_pwm
+    gamma_correct: 1.0
+    default_transition_length: 0s
+    restore_mode: ALWAYS_OFF
+
+output:
+  # 初始化时保持复位低电平，释放后保持高电平。
+  - platform: gpio
+    id: lcd_reset_n
+    pin: GPIO49
+  - platform: ledc
+    id: lcd_backlight
+    pin: GPIO17
+    frequency: 20kHz
+    channel: 1
+  - platform: template
+    id: panel_pwm
+    type: float
+    write_action:
+      - lambda: jc_panel::write(id(lcd_backlight), state);
+  # ES8389 无 MCLK，BCLK 54、WS 47、DOUT 56、DIN 16。功放高有效，默认关闭。
+  - platform: gpio
+    id: audio_pa
+    pin: GPIO42
+
+# guition/esp_lcd_st7102 0.2.0 的工厂函数先配置 RGB，无法用于本板的复用顺序。
+# 仅使用其初始化表，由 ESPHome mipi_rgb 先发 SPI 命令再配置 RGB。
+# 专用三线 SPI，MODE0，9 位含 D/C。初始化结束后 GPIO5/0 转作 RGB D1/D2，
+# 不再使用此 SPI 总线。休眠时先停 RGB 再以 GPIO 发送命令。V0.2 的 CS=36。
+spi:
+  id: lcd_spi
+  interface: hardware
+  clk_pin: {number: GPIO5, allow_other_uses: true}
+  mosi_pin: {number: GPIO0, allow_other_uses: true}
+
+display:
+  - platform: mipi_rgb
+    id: lcd
+    model: CUSTOM
+    dimensions: 480x480
+    spi_id: lcd_spi
+    cs_pin: GPIO36
+    spi_mode: MODE0
+    data_rate: 160kHz
+    init_sequence: []  # 在 setup 前装入完整的 ST7102 命令表
+    color_order: RGB
+    byte_order: little_endian
+    invert_colors: false
+    # RGB565_LE，按 D0..D15 排列。S31 三帧 PSRAM 由 GDMA 直接读取。
+    data_pins:
+      - GPIO4
+      - {number: GPIO5, allow_other_uses: true}
+      - {number: GPIO0, allow_other_uses: true}
+      - GPIO1
+      - GPIO6
+      - GPIO7
+      - GPIO35
+      - GPIO15
+      - GPIO14
+      - GPIO13
+      - GPIO12
+      - GPIO11
+      - GPIO10
+      - GPIO9
+      - GPIO8
+      - GPIO53
+    hsync_pin: GPIO52
+    vsync_pin: GPIO51
+    de_pin: GPIO50
+    pclk_pin: GPIO48
+    pclk_frequency: 18MHz
+    pclk_inverted: true
+    hsync_pulse_width: 2
+    hsync_back_porch: 40
+    hsync_front_porch: 40
+    vsync_pulse_width: 2
+    vsync_back_porch: 14
+    vsync_front_porch: 112
+    auto_clear_enabled: false
+    update_interval: never
+
+esphome:
+  includes:
+    - boards/jc4848f540_rgb.h
+    - boards/jc4848f540_panel.h
+  build_flags:
+    - "-Wl,--wrap=esp_lcd_new_rgb_panel"
+    - "-Wl,--wrap=gpio_isr_handler_add"
+  on_loop:
+    # 上一帧切换未完成时，稍后再提交，即使 LVGL 已没有新的脏区。
+    - lambda: jc_rgb::try_present();
+  on_boot:
+    # GPIO 输出已就绪 (800)，mipi_rgb 尚未 setup (600)。
+    - priority: 700
+      then:
+        - lambda: |-
+            id(lcd_reset_n).turn_off();
+            delay(10);
+            id(lcd_reset_n).turn_on();
+            delay(120);
+            // 保留厂商的 0x3A=0x77 及唤醒顺序，避免 CUSTOM 自动追加命令。
+            // mipi_rgb 编码为命令、长度、参数。延时编码为毫秒数、0xFF。
+            static constexpr uint8_t init[] = {
+              0x99, 3, 0x71, 0x02, 0xA2,
+              0x99, 3, 0x71, 0x02, 0xA3,
+              0x99, 3, 0x71, 0x02, 0xA4,
+              0xB0, 7, 0x22, 0x61, 0x1E, 0x61, 0x2F, 0x39, 0x39,
+              0xB7, 2, 0x46, 0x46,
+              0xBF, 2, 0x50, 0x50,
+              0xD7, 6, 0x00, 0x10, 0x8C, 0x08, 0xF0, 0xF0,
+              0xA3, 32, 0x40, 0x03, 0x80, 0x00, 0x45, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x1E, 0x01, 0x00, 0x12, 0x00, 0x45, 0x05, 0x00, 0x00, 0x00, 0x00, 0x1E,
+                0x01, 0x00, 0x12, 0x20, 0x52, 0x00, 0x05, 0x00, 0x00, 0xFF,
+              0xA6, 44, 0x08, 0x00, 0x24, 0x55, 0x35, 0x00, 0x76, 0x40, 0x4E, 0x4E,
+                0x00, 0x24, 0x55, 0x00, 0x00, 0x40, 0x40, 0x4E, 0x4E, 0x02, 0xAC, 0x51,
+                0x00, 0xCC, 0x40, 0x40, 0x4E, 0x4E, 0x00, 0xAC, 0x11, 0x00, 0x00, 0x40,
+                0x40, 0x4E, 0x4E, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00,
+              0xA7, 48, 0x19, 0x19, 0x00, 0x64, 0x40, 0x07, 0x16, 0x40, 0x00, 0x44,
+                0x43, 0x4E, 0x4E, 0x00, 0x64, 0x40, 0x25, 0x34, 0x00, 0x00, 0x42, 0x41,
+                0x4E, 0x4E, 0x00, 0x64, 0x40, 0x4B, 0x5A, 0x00, 0x00, 0x42, 0x41, 0x4E,
+                0x4E, 0x00, 0x24, 0x40, 0x69, 0x78, 0x00, 0x00, 0x40, 0x40, 0x4E, 0x4E,
+                0x00, 0x44,
+              0xAC, 37, 0x00, 0x1C, 0x04, 0x1A, 0x19, 0x1B, 0x1B, 0x18, 0x06, 0x13,
+                0x19, 0x11, 0x1B, 0x08, 0x18, 0x0A, 0x01, 0x1C, 0x04, 0x1A, 0x19, 0x1B,
+                0x1B, 0x18, 0x06, 0x12, 0x19, 0x10, 0x1B, 0x09, 0x18, 0x0B, 0xBF, 0xAA,
+                0xBF, 0xAA, 0x00,
+              0xAD, 7, 0xCC, 0x40, 0x46, 0x11, 0x04, 0x6F, 0x6F,
+              0xE8, 14, 0x30, 0x07, 0x05, 0x6A, 0x6A, 0x9C, 0x00, 0xE2, 0x04, 0x00,
+                0x00, 0x00, 0x00, 0xEF,
+              0x75, 2, 0x03, 0x04,
+              0xE7, 33, 0x8B, 0x3C, 0x00, 0x0C, 0xF0, 0x5D, 0x00, 0x5D, 0x00, 0x5D,
+                0x00, 0x5D, 0x00, 0xFF, 0x00, 0x08, 0x7B, 0x00, 0x00, 0xC8, 0x6A, 0x5A,
+                0x08, 0x1A, 0x3C, 0x00, 0xA1, 0x01, 0x8C, 0x01, 0x7F, 0xF0, 0x22,
+              0xE9, 9, 0x3C, 0x7F, 0x08, 0x10, 0x1A, 0x7A, 0x22, 0x1A, 0x33,
+              0xC8, 37, 0x00, 0x00, 0x15, 0x26, 0x44, 0x00, 0x78, 0x03, 0xBE, 0x06,
+                0x11, 0x1C, 0x09, 0x8A, 0x03, 0x21, 0xD4, 0x01, 0x11, 0x0F, 0x22, 0x4A,
+                0x0F, 0x8F, 0x0A, 0x32, 0xF0, 0x0A, 0x41, 0x0D, 0xF3, 0x80, 0x0D, 0xAE,
+                0xC5, 0x03, 0xC4,
+              0xC9, 37, 0x00, 0x00, 0x15, 0x26, 0x44, 0x00, 0x78, 0x03, 0xBE, 0x06,
+                0x11, 0x1C, 0x09, 0x8A, 0x03, 0x21, 0xD4, 0x01, 0x11, 0x0F, 0x22, 0x4A,
+                0x0F, 0x8F, 0x0A, 0x32, 0xF0, 0x0A, 0x41, 0x0D, 0xF3, 0x80, 0x0D, 0xAE,
+                0xC5, 0x03, 0xC4,
+              0x62, 1, 0x00,
+              0x11, 0,
+              120, 0xFF,
+              0x29, 0,
+              20, 0xFF,
+              0x35, 1, 0x00,
+              0x36, 1, 0x00,
+              0x3A, 1, 0x77,
+            };
+            id(lcd).set_init_sequence(init, sizeof(init));
+            jc_panel::set_init_sequence(init, sizeof(init));
+    - priority: 390
+      then:
+        - component.update: lcd
+        # LVGL 在 400 初始化，首次刷新前替换此屏的 flush 回调。
+        - lambda: |-
+            if (id(lcd).is_ready() && id(ui).is_ready())
+              jc_rgb::attach(id(ui));
+        - if:
+            condition:
+              lambda: |-
+                return id(lcd_spi).is_ready() && id(lcd).is_ready() && id(ui).is_ready() &&
+                       !id(lcd_backlight).status_has_error();
+            then:
+              - if:
+                  condition:
+                    lambda: return !${thermal_test};
+                  then:
+                    - lambda: jc_power::begin(id(panel_light), id(ui), id(panel_brightness), id(panel_brightness_percent));
+              - logger.log: "JC4848F540 ST7102 RGB ready"
+            else:
+              - logger.log:
+                  level: ERROR
+                  format: "JC4848F540 SPI, LCD, LVGL or LEDC setup failed, backlight off"

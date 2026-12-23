@@ -1,0 +1,23 @@
+# 三路均上电断开。第三路与旧版 SP485E 的 TX 共用 GPIO46。
+switch:
+  - <<: &relay
+      platform: gpio
+      inverted: ${relay_inverted}
+      restore_mode: ALWAYS_OFF
+      on_state:
+        - if:
+            condition:
+              lambda: return id(ui).is_ready();
+            then:
+              - script.execute: update_relays
+    id: relay_1
+    name: "Relay 1"
+    pin: GPIO18
+  - <<: *relay
+    id: relay_2
+    name: "Relay 2"
+    pin: GPIO19
+  - <<: *relay
+    id: relay_3
+    name: "Relay 3"
+    pin: GPIO46

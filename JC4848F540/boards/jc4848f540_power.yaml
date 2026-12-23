@@ -1,0 +1,114 @@
+# 保持 Wi-Fi 和原生 API 在线。调频由 IDF 根据任务和外设锁决定。
+substitutions:
+  # 熄屏时保留触摸唤醒。
+  panel_touch_wake: "true"
+
+esp32:
+  framework:
+    sdkconfig_options:
+      CONFIG_PM_ENABLE: "y"
+
+wifi:
+  power_save_mode: LIGHT
+
+esphome:
+  includes:
+    - boards/jc4848f540_power.h
+  on_loop:
+    - lambda: |-
+        jc_power::service(id(touch).is_failed() ? nullptr : id(touch));
+  on_boot:
+    - priority: -110
+      then:
+        - lambda: |-
+            if (${thermal_test}) return;
+            ESP_LOGI("jc_power", "Boot reset reason=%d", int(esp_reset_reason()));
+            jc_panel::touch_wake = ${panel_touch_wake};
+            ESP_LOGI("jc_power", "Touch wake %s", jc_panel::touch_wake ? "enabled" : "disabled");
+            esp_pm_config_t cfg{};
+            cfg.max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
+            cfg.min_freq_mhz = 160;
+            cfg.light_sleep_enable = false;
+            const auto err = esp_pm_configure(&cfg);
+            if (err != ESP_OK)
+              ESP_LOGW("jc_power", "DFS unavailable: %s", esp_err_to_name(err));
+            else
+              ESP_LOGI("jc_power", "CPU DFS %d-%d MHz", cfg.min_freq_mhz, cfg.max_freq_mhz);
+
+# Display Backlight 的手动亮度单独保存，自动调暗不覆盖此值。
+globals:
+  - id: panel_brightness
+    type: float
+    initial_value: "1.0f"
+    restore_value: true
+
+number:
+  # 复用灯光的手动亮度和持久化。启动及手动调光时由 jc_power 回报百分比。
+  - platform: template
+    id: panel_brightness_percent
+    name: "Display Brightness"
+    icon: mdi:brightness-6
+    internal: ${thermal_test}
+    mode: slider
+    unit_of_measurement: "%"
+    min_value: 1
+    max_value: 100
+    step: 1
+    initial_value: 100
+    update_interval: never
+    set_action:
+      - lambda: |-
+          if (jc_power::backlight)
+            id(panel_light).turn_on().set_brightness(x / 100.0f).set_save(false).perform();
+  - <<: &setting
+      platform: template
+      entity_category: config
+      internal: ${thermal_test}
+      optimistic: true
+      restore_value: true
+      update_interval: never
+      mode: box
+      step: 1
+    id: panel_dim_after
+    name: "Display Dim After"
+    unit_of_measurement: s
+    min_value: 0
+    max_value: 3600
+    initial_value: 30
+  - <<: *setting
+    id: panel_off_after
+    name: "Display Off After"
+    unit_of_measurement: s
+    min_value: 0
+    max_value: 3600
+    initial_value: 120
+  - <<: *setting
+    id: panel_dim_percent
+    name: "Display Dim Brightness"
+    unit_of_measurement: "%"
+    min_value: 1
+    max_value: 100
+    initial_value: 15
+
+lvgl:
+  # 由电源管理统一恢复，避免 LVGL 自动唤醒。
+  resume_on_input: false
+
+touchscreen:
+  - id: !extend touch
+    on_touch:
+      - lambda: jc_power::touch(true);
+    on_release:
+      - lambda: jc_power::touch(false);
+
+interval:
+  - interval: 250ms
+    then:
+      - lambda: |-
+          if (${thermal_test}) return;
+          if (jc_sr::screen_wake.exchange(false)) jc_power::wake();
+          const bool busy = jc_bt::busy();
+          jc_power::tick(id(panel_dim_after).state, id(panel_off_after).state,
+                         id(panel_dim_percent).state, busy || !strcmp(jc_sr::status(), "Listening"));
+          // 继续处理配对超时。熄屏不关闭蓝牙，也不改变 Wi-Fi 发射功率。
+          jc_bt::power_tick(false);

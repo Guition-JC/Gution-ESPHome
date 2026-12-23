@@ -1,0 +1,25 @@
+render:
+  name: 获取字形
+  description: 为 JC4848F540 返回指定字符的灰度位图和排版参数。
+  fields:
+    size:
+      name: 字号
+      description: 支持 16、18、20、24、28 像素。
+      required: true
+      example: "28"
+      selector:
+        text:
+    codes:
+      name: Unicode 码点
+      description: 用英文逗号分隔的十进制码点，每次最多六个。
+      required: true
+      example: "20013,25991"
+      selector:
+        text:
+    ticket:
+      name: 请求序号
+      description: 32 位无符号十进制整数。
+      required: true
+      example: "1"
+      selector:
+        text:

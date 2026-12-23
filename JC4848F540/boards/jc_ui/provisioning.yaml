@@ -1,0 +1,520 @@
+substitutions:
+  setup_ap_prefix: Demo1
+
+esp32:
+  framework:
+    sdkconfig_options:
+      # 重启后向 DHCP 服务器重新申请上次的地址，使用前探测局域网冲突。
+      CONFIG_LWIP_DHCP_RESTORE_LAST_IP: "y"
+      CONFIG_LWIP_DHCP_DOES_ACD_CHECK: "y"
+
+sha256:
+
+esphome:
+  includes: ["<esp_wifi.h>"]
+  on_boot:
+    # LVGL 已初始化 (400)，Wi-Fi 尚未启动 (250)。
+    - priority: 300
+      then:
+        - lambda: |-
+            auto ap = id(radio).get_ap();
+            char mac[MAC_ADDRESS_BUFFER_SIZE];
+            get_mac_address_into_buffer(mac);
+            sha256::SHA256 hash;
+            hash.init();
+            hash.add(ap.get_password().c_str(), ap.get_password().size());
+            hash.add(mac, sizeof(mac) - 1);
+            const uint32_t nonce = random_uint32();
+            hash.add(reinterpret_cast<const uint8_t *>(&nonce), sizeof(nonce));
+            hash.calculate();
+            char hex[65];
+            hash.get_hex(hex);
+            const std::string name = std::string("${setup_ap_prefix}-") + (mac + 6) + "-" + std::string(hex, 4);
+            const std::string key(hex + 4, 16);
+            ap.set_ssid(name);
+            ap.set_password(key);
+            id(radio).set_ap(ap);
+            if (id(ui).is_failed()) return;
+            // 两个字段仅含 ASCII 字母、数字和短横线，不需要 WIFI 格式转义。
+            const std::string qr = "WIFI:T:WPA;S:" + name + ";P:" + key + ";;";
+            lv_qrcode_update(id(ap_code), qr.data(), qr.size());
+            lv_label_set_text(id(ap_name), name.c_str());
+            lv_label_set_text(id(ap_key), key.c_str());
+            lv_obj_set_style_text_font(id(networks).obj, id(cn16)->get_lv_font(), 0);
+            lv_obj_set_style_text_font(lv_dropdown_get_list(id(networks).obj), id(cn16)->get_lv_font(), 0);
+    - priority: -100
+      then:
+        - if:
+            condition:
+              lambda: return id(radio).has_sta() && !id(ui).is_failed();
+            then:
+              - lvgl.page.show: dashboard_page
+
+wifi:
+  # 与下方的 id(radio) 引用一起加载，兼容仅定义 wifi.ap 的旧主配置。
+  id: radio
+  reboot_timeout: 0s
+  on_connect:
+    - lambda: |-
+        // 屏幕配网只在实际获得连接后写入。门户提交已由 captive_portal 保存。
+        if (!id(pending_ssid).empty()) {
+          auto sta = id(radio).get_sta();
+          char current[wifi::SSID_BUFFER_SIZE];
+          if (id(pending_ssid) == id(radio).wifi_ssid_to(current) &&
+              id(pending_ssid) == sta.get_ssid().c_str())
+            id(radio).save_wifi_sta(sta.get_ssid(), sta.get_password());
+          id(pending_ssid).clear();
+        }
+        id(reconnect_on_exit) = false;
+        id(radio).set_ap_timeout(60000);
+    - script.stop: join_network
+    - script.execute: refresh_ha_discovery
+    - if:
+        condition:
+          # 后台重连时保留用户正在操作的页面。
+          lambda: return !id(ui).is_failed() && (id(setup_page).is_showing() || id(touch_page).is_showing());
+        then:
+          - lvgl.page.show: dashboard_page
+
+globals:
+  - id: reconnect_on_exit
+    type: bool
+    initial_value: "false"
+  - id: pending_ssid
+    type: std::string
+  - id: scan_names
+    type: std::vector<std::string>
+  - id: scan_secure
+    type: std::vector<bool>
+
+script:
+  # 从仪表页主动更换网络时，暂时断开旧连接，保留 Flash 中的凭据。
+  - id: open_setup
+    then:
+      - if:
+          condition:
+            lambda: return !id(radio).is_ap_active();
+          then:
+            - lambda: |-
+                id(reconnect_on_exit) = id(radio).has_sta();
+                id(radio).set_ap_timeout(100);
+                id(radio).disable();
+                id(radio).enable();
+            - wait_until:
+                condition:
+                  lambda: return id(radio).is_ap_active();
+                timeout: 8s
+            - lambda: |-
+                id(radio).set_ap_timeout(60000);
+                if (id(radio).is_ap_active() && !id(radio).is_connected()) {
+                  id(radio).clear_sta();
+                  esp_wifi_disconnect();
+                  id(radio).start_scanning();
+                }
+  - id: cancel_attempt
+    then:
+      - lambda: |-
+          if (id(pending_ssid).empty() || id(radio).is_connected()) return;
+          auto sta = id(radio).get_sta();
+          if (id(pending_ssid) == sta.get_ssid().c_str()) {
+            id(radio).clear_sta();
+            esp_wifi_disconnect();
+            id(radio).start_scanning();
+          }
+          id(pending_ssid).clear();
+  - id: scan_networks
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: return id(radio).is_ap_active() && id(pending_ssid).empty();
+          then:
+            - lambda: |-
+                // 已保存网络不可达时，先暂停后台重试，避免连接与主动扫描争用无线电。
+                if (id(radio).has_sta()) {
+                  id(reconnect_on_exit) = true;
+                  id(radio).clear_sta();
+                  esp_wifi_disconnect();
+                }
+                id(scan_names).clear();
+                id(scan_secure).clear();
+                lv_dropdown_close(id(networks).obj);
+                lv_dropdown_set_options(id(networks).obj, moon::lang::scanning());
+                lv_textarea_set_text(id(passphrase), "");
+                lv_label_set_text(id(join_status), moon::lang::search_wifi());
+                id(radio).start_scanning();
+            # ESPHome 和门户共用一次异步扫描，主循环读取结果快照。
+            - delay: 5s
+            - lambda: |-
+                if (!id(touch_page).is_showing() || !id(radio).is_ap_active()) return;
+                std::string options;
+                const auto &results = id(radio).get_scan_result();
+                for (const auto &entry : results) {
+                  bool secure;
+                  if (!wifi::should_show_scan_entry(results, entry, secure)) continue;
+                  std::string name = entry.get_ssid().c_str();
+                  if (name.empty()) continue;
+                  id(scan_names).push_back(name);
+                  id(scan_secure).push_back(secure);
+                  // 换行在下拉框中是分隔符，只清理显示文本，连接使用原始 SSID。
+                  for (char &c : name) if (static_cast<unsigned char>(c) < 32) c = ' ';
+                  if (!options.empty()) options += '\n';
+                  // 扫描时 HA 离线。遇到缺字，用 BSSID 末三字节区分不同热点。
+                  for (const char *p = name.c_str(); *p;) {
+                    size_t len;
+                    const auto cp = unicode::extract_unicode_codepoint(p, &len);
+                    if (!len || !id(cn16)->find_glyph(cp)) {
+                      const auto &mac = entry.get_bssid();
+                      char suffix[12];
+                      snprintf(suffix, sizeof(suffix), "%02X:%02X:%02X  ", mac[3], mac[4], mac[5]);
+                      options += suffix;
+                      break;
+                    }
+                    p += len;
+                  }
+                  options += name;
+                  if (!secure) {
+                    options += "  (";
+                    options += moon::lang::open_wifi();
+                    options += ')';
+                  }
+                }
+                lv_dropdown_close(id(networks).obj);
+                lv_dropdown_set_options(id(networks).obj, options.empty() ? moon::lang::no_networks() : options.c_str());
+                lv_dropdown_set_selected(id(networks).obj, 0);
+                lv_label_set_text(id(join_status), options.empty() ? moon::lang::no_results() :
+                                  moon::lang::select_wifi());
+  - id: join_network
+    mode: single
+    then:
+      - lambda: |-
+          const auto index = lv_dropdown_get_selected(id(networks).obj);
+          if (index >= id(scan_names).size() || !id(radio).is_ap_active()) {
+            lv_label_set_text(id(join_status), moon::lang::wait_scan());
+            return;
+          }
+          const char *key = lv_textarea_get_text(id(passphrase));
+          const bool secure = id(scan_secure)[index];
+          if (secure && (strlen(key) < 8 || strlen(key) > 63)) {
+            lv_label_set_text(id(join_status), moon::lang::password_length());
+            return;
+          }
+          id(pending_ssid) = id(scan_names)[index];
+          wifi::WiFiAP sta;
+          sta.set_ssid(id(pending_ssid));
+          sta.set_password(secure ? key : "");
+          lv_textarea_set_text(id(passphrase), "");
+          lv_label_set_text(id(join_status), moon::lang::connecting());
+          id(radio).set_sta(sta);
+          id(radio).start_connecting(sta);
+      - if:
+          condition:
+            lambda: return !id(pending_ssid).empty();
+          then:
+            - delay: 25s
+            - lvgl.label.update:
+                id: join_status
+                text: !lambda return std::string(moon::lang::join_failed());
+            - script.execute: cancel_attempt
+
+interval:
+  - interval: 500ms
+    then:
+      - lambda: |-
+          if (id(ui).is_failed() || !id(setup_page).is_showing()) return;
+          bool active = id(radio).is_ap_active();
+          lv_obj_set_hidden(id(ap_panel), !active);
+          lv_obj_set_hidden(id(ap_wait), active);
+          lv_obj_set_state(id(touch_button), LV_STATE_DISABLED, !active);
+
+lvgl:
+  id: ui
+  displays: [lcd]
+  touchscreens: [touch]
+  byte_order: little_endian
+  # LVGL 每次最多画 60 个整行，RGB 驱动单独持有三张完整画面。
+  buffer_size: 12.5%
+  full_refresh: false
+  default_font: montserrat_18
+  pages:
+    - id: setup_page
+      skip: true
+      bg_image_src: pic_lake
+      bg_color: 0x101E30
+      text_color: 0xFFFFFF
+      scrollable: false
+      widgets:
+        - label:
+            x: 32
+            y: 14
+            id: wifi_title
+            text: "Wi-Fi 配网"
+            text_font: cn28
+        - button:
+            align: TOP_RIGHT
+            x: -164
+            y: 12
+            width: 108
+            height: 48
+            radius: 16
+            bg_color: 0x20364A
+            shadow_width: 0
+            pad_all: 0
+            on_click:
+              - script.stop: open_setup
+              - lambda: |-
+                  if (id(reconnect_on_exit)) {
+                    id(reconnect_on_exit) = false;
+                    id(radio).set_ap_timeout(60000);
+                    id(radio).disable();
+                    id(radio).enable();
+                  }
+              - lvgl.page.show: dashboard_page
+            widgets:
+              - label:
+                  align: CENTER
+                  text_font: cn18
+                  id: wifi_back
+                  text: "返回"
+        - label:
+            id: ap_wait
+            align: CENTER
+            text_font: cn18
+            text: "正在启动配网热点"
+        - obj:
+            id: ap_panel
+            hidden: true
+            y: 76
+            width: 480
+            height: 328
+            pad_all: 0
+            bg_opa: TRANSP
+            border_width: 0
+            scrollable: false
+            widgets:
+              - label:
+                  align: TOP_MID
+                  text_font: cn18
+                  id: ap_info
+                  text: "扫码加入设备热点"
+                  text_color: 0xFFD598
+              - obj:
+                  align: TOP_MID
+                  y: 32
+                  width: 224
+                  height: 224
+                  radius: 16
+                  pad_all: 0
+                  border_width: 0
+                  bg_color: 0xFFFFFF
+                  scrollable: false
+                  widgets:
+                    - qrcode:
+                        id: ap_code
+                        align: CENTER
+                        size: 184
+              - label:
+                  id: ap_name
+                  x: 24
+                  y: 270
+                  text: ""
+                  text_font: montserrat_16
+                  text_color: 0xFFFFFF
+              - label:
+                  id: ap_key
+                  align: TOP_RIGHT
+                  x: -24
+                  y: 270
+                  text: ""
+                  text_font: montserrat_16
+                  text_color: 0xFFFFFF
+              - label:
+                  align: TOP_MID
+                  y: 299
+                  id: ap_tip
+                  text: "未弹出配网页时，请打开 192.168.4.1"
+                  text_color: 0xC6D6E4
+                  text_font: cn16
+        - button:
+            id: touch_button
+            align: BOTTOM_LEFT
+            x: 24
+            y: -16
+            pad_all: 0
+            width: 240
+            height: 56
+            radius: 16
+            bg_color: 0xFFD598
+            shadow_width: 0
+            on_click:
+              - if:
+                  condition:
+                    lambda: return id(radio).is_ap_active();
+                  then:
+                    - lvgl.page.show: touch_page
+            widgets:
+              - label:
+                  align: CENTER
+                  id: touch_link
+                  text: "在屏幕上配网"
+                  text_color: 0x152333
+                  text_font: cn20
+        - dropdown:
+            id: setup_language
+            align: BOTTOM_RIGHT
+            x: -24
+            y: -16
+            height: 56
+            pad_top: 15
+            width: 180
+            dir: TOP
+            options: ["简体中文", "English", "한국어", "日本語", "Português (BR)", "Deutsch", "Français", "Русский"]
+            bg_color: 0x20364A
+            text_color: 0xFFD598
+            text_font: cn18
+            border_width: 0
+            pad_left: 12
+            pad_right: 10
+            radius: 16
+            indicator:
+              text_font: montserrat_18
+            dropdown_list:
+              text_font: cn18
+              bg_color: 0x20364A
+              text_color: 0xFFFFFF
+              text_line_space: 16
+              border_width: 0
+              max_height: 348
+            on_change:
+              - lambda: id(ui_language) = lv_dropdown_get_selected(id(setup_language).obj);
+              - script.execute: apply_language
+              - script.execute: update_relays
+              - script.execute: update_dashboard
+
+    - id: touch_page
+      skip: true
+      bg_image_src: pic_lake
+      bg_color: 0x101E30
+      text_color: 0xFFFFFF
+      scrollable: false
+      on_load:
+        - script.execute: scan_networks
+      on_unload:
+        - script.stop: scan_networks
+        - script.stop: join_network
+        - script.execute: cancel_attempt
+        - lambda: lv_textarea_set_text(id(passphrase), "");
+      widgets:
+        - button:
+            x: 16
+            y: 12
+            width: 120
+            height: 48
+            bg_color: 0x20364A
+            shadow_width: 0
+            pad_all: 0
+            on_click:
+              - lvgl.page.show: setup_page
+            widgets:
+              - label:
+                  align: CENTER
+                  text_font: cn18
+                  id: qr_link
+                  text: "二维码"
+        - label:
+            x: 154
+            y: 18
+            text: "Wi-Fi"
+            text_font: cn24
+        - button:
+            align: TOP_RIGHT
+            x: -152
+            y: 12
+            width: 96
+            height: 48
+            bg_color: 0x20364A
+            shadow_width: 0
+            pad_all: 0
+            on_click:
+              - script.execute: scan_networks
+            widgets:
+              - label:
+                  align: CENTER
+                  text_font: cn18
+                  id: scan_link
+                  text: "重新扫描"
+        - dropdown:
+            id: networks
+            x: 16
+            y: 76
+            width: 448
+            height: 54
+            options: ["扫描中"]
+            bg_color: 0x20364A
+            text_color: 0xFFFFFF
+            border_width: 0
+            pad_top: 16
+            indicator:
+              text_font: montserrat_18
+            dropdown_list:
+              bg_color: 0x20364A
+              text_color: 0xFFFFFF
+              text_line_space: 26
+              border_width: 0
+              max_height: 288
+            on_change:
+              - lambda: lv_textarea_set_text(id(passphrase), "");
+        - textarea:
+            id: passphrase
+            x: 16
+            y: 144
+            width: 304
+            height: 54
+            pad_top: 12
+            one_line: true
+            max_length: 63
+            password_mode: true
+            on_ready:
+              - script.execute: join_network
+            on_cancel:
+              - lvgl.page.show: setup_page
+            placeholder_text: "Password"
+            bg_color: 0x20364A
+            text_color: 0xFFFFFF
+            border_width: 0
+        - button:
+            align: TOP_RIGHT
+            x: -16
+            y: 144
+            width: 132
+            height: 54
+            bg_color: 0xFFD598
+            shadow_width: 0
+            on_click:
+              - script.execute: join_network
+            widgets:
+              - label:
+                  align: CENTER
+                  text_font: cn18
+                  id: join_link
+                  text: "连接"
+                  text_color: 0x152333
+        - label:
+            id: join_status
+            align: TOP_MID
+            y: 212
+            text: "扫描中"
+            text_font: cn16
+            text_color: 0xC6D6E4
+        - keyboard:
+            align: BOTTOM_MID
+            width: 480
+            height: 236
+            textarea: passphrase
+            mode: TEXT_LOWER
+            bg_color: 0x101E30
+            items:
+              bg_color: 0x20364A
+              text_color: 0xFFFFFF
+              radius: 6
+              shadow_width: 0

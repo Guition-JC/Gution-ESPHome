@@ -1,0 +1,71 @@
+# 通用参数依次为基础温升、满背光额外温升 (°C)、各自时间常数 (s)、冷机读数偏差 (°C)。
+# 全零时正式版读取本机通过测试的参数，未标定则直通。
+substitutions:
+  thermal_profile: "0, 0, 0, 0, 0"
+
+esphome:
+  includes:
+    - boards/jc4848f540_thermal.h
+  on_boot:
+    - priority: -100
+      then:
+        - lambda: |-
+            jc_thermal::begin({${thermal_profile}}, ${thermal_test}, id(thermal_memory));
+
+# 软重启保留两部分热量，断电后从冷态开始。每秒更新不写 Flash。
+globals:
+  - id: thermal_memory
+    type: float[2]
+    restore_value: true
+    storage: rtc
+    initial_value: '{0.0f, 0.0f}'
+
+sensor:
+  - platform: sht4x
+    i2c_id: control_bus
+    address: 0x44
+    precision: High
+    heater_max_duty: 0.0
+    update_interval: 1s
+    temperature:
+      id: sht_raw_t
+      internal: true
+    humidity:
+      id: sht_raw_rh
+      internal: true
+      # ESPHome 的 SHT4x 驱动校验整帧后先发温度、再发湿度。
+      on_value:
+        - script.execute: sample_climate
+
+  - platform: template
+    name: "Indoor Temperature"
+    id: indoor_temperature
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+    filters: &indoor_filters
+      - timeout: 5s
+      - round: 1
+      - delta: 0.05
+  - platform: template
+    name: "Indoor Humidity"
+    id: indoor_humidity
+    unit_of_measurement: "%"
+    device_class: humidity
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+    filters: *indoor_filters
+
+script:
+  - id: sample_climate
+    then:
+      - lambda: |-
+          // 唤醒等待期间 LightState 已开启，物理背光仍为零。
+          const float pwm = jc_panel::actual;
+          const auto &r = jc_thermal::sample(millis(), pwm, id(sht_raw_t).state,
+                                              id(sht_raw_rh).state, id(thermal_memory));
+          id(indoor_temperature).publish_state(r.temp);
+          id(indoor_humidity).publish_state(r.rh);

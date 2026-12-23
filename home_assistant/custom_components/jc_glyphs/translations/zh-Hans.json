@@ -1,0 +1,15 @@
+{
+  "title": "JC4848F540 Glyphs",
+  "config": {
+    "step": {
+      "user": {
+        "title": "启用 JC4848F540 动态字库",
+        "description": "使用随包的 Noto Sans CJK 简体中文字体，在本机为 ESPHome 面板生成缺失字形。"
+      }
+    },
+    "abort": {
+      "already_configured": "已通过界面或 YAML 配置动态字库，无需重复添加。",
+      "font_missing": "缺少字体。请复制安装包内完整的 jc_glyphs 文件夹并重启 Home Assistant。"
+    }
+  }
+}

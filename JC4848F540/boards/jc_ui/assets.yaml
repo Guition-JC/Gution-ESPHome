@@ -1,0 +1,86 @@
+image:
+  - { platform: file, id: pic_lake, file: boards/jc_ui/assets/lake.jpg, type: RGB565 }
+  - { platform: file, id: pic_bt_off, file: boards/jc_ui/assets/bt_off.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_bt_on, file: boards/jc_ui/assets/bt_on.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_cloud, file: boards/jc_ui/assets/cloud.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_daycloud, file: boards/jc_ui/assets/daycloud.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_drop, file: boards/jc_ui/assets/drop.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_light0, file: boards/jc_ui/assets/light0.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_light1, file: boards/jc_ui/assets/light1.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_light2, file: boards/jc_ui/assets/light2.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_listening, file: boards/jc_ui/assets/listening.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_loud, file: boards/jc_ui/assets/loud.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_mic_off, file: boards/jc_ui/assets/mic_off.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_mic_on, file: boards/jc_ui/assets/mic_on.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_mist, file: boards/jc_ui/assets/mist.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_nav0, file: boards/jc_ui/assets/nav0.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_nav1, file: boards/jc_ui/assets/nav1.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_nav2, file: boards/jc_ui/assets/nav2.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_nav3, file: boards/jc_ui/assets/nav3.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_next, file: boards/jc_ui/assets/next.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_night, file: boards/jc_ui/assets/night.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_partly, file: boards/jc_ui/assets/partly.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_pause, file: boards/jc_ui/assets/pause.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_pendant, file: boards/jc_ui/assets/pendant.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_play, file: boards/jc_ui/assets/play.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_power, file: boards/jc_ui/assets/power.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_prev, file: boards/jc_ui/assets/prev.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_quiet, file: boards/jc_ui/assets/quiet.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_rain, file: boards/jc_ui/assets/rain.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_settings, file: boards/jc_ui/assets/settings.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_snow, file: boards/jc_ui/assets/snow.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_storm, file: boards/jc_ui/assets/storm.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_sun, file: boards/jc_ui/assets/sun.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_temp, file: boards/jc_ui/assets/temp.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_vinyl, file: boards/jc_ui/assets/vinyl.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_wifi_off, file: boards/jc_ui/assets/wifi_off.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_wifi_on, file: boards/jc_ui/assets/wifi_on.png, type: RGB565, transparency: alpha_channel }
+  - { platform: file, id: pic_wind, file: boards/jc_ui/assets/wind.png, type: RGB565, transparency: alpha_channel }
+
+font:
+  - file: boards/jc_ui/assets/moon.otf
+    id: cn16
+    size: 16
+    bpp: 2
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~°ÀÁÉßàáãäçèéêíöúüВГЖЗИМНОПСТабвгдежзийклмнопрстуцчшщыьюяё。あいかがきくけさしじすせだちつてでなにはびまみりをんアィオキクグコスセッテデトドネパペマリワンー一七三上下不个中为乐九书了二五令使保信光入八公六共关再出到力办动動十华卧厅厨厳取可台司合后听启呼命唤善器四回园在場声失妥字完客室家宽宾密对小就已带并应店度庭开弹录待後成或房打扫找择接描搜播放敗文新无时暂未查校检検楼楽正测済点热牙生用由电画码確秒移符等管米索続纤线络绪网耀聆联聞自荣蓝行試認識访试语请败起路输连选通選配酒醒重録钥铺长閉開闭阳面音页频가개거검게결고공관기나네녹는니다닫대도된됨듣등디뜨력령로록료루를리링면명밀번보불블비사색생선설성세속스습시식실악안어없에연오완요용워을음이인입자작재전접정중초출크키택테투트패페하호화확후힙，～"
+  - file: boards/jc_ui/assets/moon.otf
+    id: cn18
+    size: 18
+    bpp: 2
+    glyphs: " %'()+-./0123456789:=?ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz°ÉÚàãäçèéêíóúüВЗИКМНОПРСТавгдежзийклмнопрстуфчшыьюяё。えかがしすせちてとなにのまみるをんアイオキクコスセテトドパフホポマャワンー一上不与中乐予二体作使停入关内再加动動去可后吗启和回在報备天定室密对小已度开录待情戻手扫报接描操放文新无日时明显時暂未末本机权查检検楽権止正气気测済温測源点热照生用的码確示秒端等简索続维网致表認語设试请起近返连過配采重録钥間闭限集音预가간검결과국권근기꺼나날내녹니다대도된됨됩뒤드로를면명밀번보비사색생세수스시실씨악안어없에여연예온와요용음인일작재전정조중지짐처초최출측치캔켜코키테트팟표하한할핫호화확휴，？"
+  - file: boards/jc_ui/assets/moon.otf
+    id: cn20
+    size: 20
+    bpp: 2
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~°ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜßàáâãäåæçèéêëìíîïñòóôõöùúûüÿŒœЁАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюяёいくさしだちてでにをアオキグコスピフペホマャリンー三上乐低关再切到制加化单变号否启在変复始定密对対屏已幕度开待手扫拒换接播放暗替最机楽温湿灯牙生画相码确示秒等続绝网蓝表設认请路连配钥闭面音高개거결고기꺼대도로루링면버변복블사상생서설세스습악암어에여연온요음재저전절정중짐초최캔켜키투튼페폰하호화환휴"
+    extras:
+      - file: boards/jc_ui/assets/latin_extra.ttf
+        glyphs: "Ÿẞ"
+  - file: boards/jc_ui/assets/moon.otf
+    id: cn24
+    size: 24
+    bpp: 4
+    glyphs: " %'+,-./0123456789:=?ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz°ÉáãéêВГДЛМНОПСТЯабвгдежзийклмнопрстухчыьюя々あうしぞちなひみょりれイオタテデフプランー一三上主二云五六冰刻卓台同四土多夜大夹带常异待快据数无日时明星時晴暂暴曇曜月有期木步気水火灯照異离等线象金间阴雨雪雷雹雾霧風风간개구금기깨뇌눈대데동드등라람름림많맑메명목바박밤변비상수스시안없오요우월은음이인일조줄중진탠터토폭프화흐"
+  - file: boards/jc_ui/assets/moon.otf
+    id: cn28
+    size: 28
+    bpp: 4
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~°ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜßàáâãäåæçèéêëìíîïñòóôõöùúûüÿŒœЁАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюяёでみアキグタッビプペリンー不中主乐予使内再击动動厅可启在報境备天定客室密对已报接播放明末楽正气気済灯点照牙环環生用端続网置蓝設设起连配钥音预가거결경기내눌됨등러루링메보불블사생서설스시실악어연예용음인일작재정중키투페환"
+    extras:
+      - file: boards/jc_ui/assets/latin_extra.ttf
+        glyphs: "Ÿẞ"
+  - file: boards/jc_ui/assets/moon.otf
+    id: digits56
+    size: 56
+    bpp: 4
+    glyphs: "-,.0123456789"
+  - file: boards/jc_ui/assets/moon.otf
+    id: digits72
+    size: 72
+    bpp: 4
+    glyphs: "-0123456789F°"
+  - file: boards/jc_ui/assets/moon.otf
+    id: digits80
+    size: 80
+    bpp: 4
+    glyphs: "-0123456789:"
